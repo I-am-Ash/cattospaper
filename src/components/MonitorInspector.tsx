@@ -10,7 +10,7 @@ interface MonitorInspectorProps {
   previewSrc: string | undefined;
   error: string | undefined;
   paused: boolean;
-  autoPaused: boolean;
+  autoPausedDisplay: string | null;
   mode: BackendMode;
   busy: boolean;
   onChoose: () => void;
@@ -30,7 +30,7 @@ export function MonitorInspector({
   previewSrc,
   error,
   paused,
-  autoPaused,
+  autoPausedDisplay,
   mode,
   busy,
   onChoose,
@@ -51,7 +51,7 @@ export function MonitorInspector({
 
   const videoPath = assignment?.videoPath ?? null;
   const fit = assignment?.fit ?? "cover";
-  const held = paused || autoPaused;
+  const held = paused || autoPausedDisplay === monitor?.id;
   const state = error ? "error" : !videoPath ? "empty" : held ? "paused" : "live";
   const stateLabel = {
     error: "Playback issue",

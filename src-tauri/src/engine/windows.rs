@@ -85,7 +85,7 @@ struct Renderer {
     fit: FitMode,
     playing: bool,
     layout: Option<(u32, u32)>,
-    /// Monitor geometry (screen coordinates) the clip window currently covers.
+    /// Placement (parent coordinates) the clip window currently covers.
     rect: (i32, i32, i32, i32),
 }
 
@@ -305,14 +305,14 @@ impl EnginePlatform for Platform {
         found
     }
 
-    fn fullscreen(&self) -> bool {
+    fn fullscreen(&self) -> Option<String> {
         unsafe {
             let window = GetForegroundWindow();
             if window.0.is_null() {
-                return false;
+                return None;
             }
             if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
-                return false;
+                return None;
             }
 
             let mut class = [0u16; 64];
@@ -320,29 +320,41 @@ impl EnginePlatform for Platform {
             if length > 0 {
                 let name = String::from_utf16_lossy(&class[..length as usize]);
                 if matches!(name.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
-                    return false;
+                    return None;
                 }
             }
 
             let mut window_rect = RECT::default();
             if GetWindowRect(window, &mut window_rect).is_err() {
-                return false;
+                return None;
             }
             if window_rect.right - window_rect.left < 2 || window_rect.bottom - window_rect.top < 2 {
-                return false;
+                return None;
             }
 
             let hmonitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
             let mut info: MONITORINFO = std::mem::zeroed();
             info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
             if !GetMonitorInfoW(hmonitor, &mut info).as_bool() {
-                return false;
+                return None;
             }
             let monitor = info.rcMonitor;
-            window_rect.left <= monitor.left
+            let covered = window_rect.left <= monitor.left
                 && window_rect.top <= monitor.top
                 && window_rect.right >= monitor.right
-                && window_rect.bottom >= monitor.bottom
+                && window_rect.bottom >= monitor.bottom;
+            if !covered {
+                return None;
+            }
+            // Report the display's id so only its wallpaper pauses.
+            let mut found: Vec<Monitor> = Vec::new();
+            enum_monitor(
+                hmonitor,
+                HDC::default(),
+                std::ptr::null_mut(),
+                LPARAM(&mut found as *mut Vec<Monitor> as isize),
+            );
+            found.pop().map(|display| display.id)
         }
     }
 
@@ -351,6 +363,7 @@ impl EnginePlatform for Platform {
         monitors: &[Monitor],
         assignments: &HashMap<String, Assignment>,
         playing: bool,
+        covered: Option<&str>,
     ) -> HashMap<String, String> {
         let mut errors = HashMap::new();
 
@@ -411,6 +424,8 @@ impl EnginePlatform for Platform {
         });
 
         for monitor in monitors {
+            // A fullscreen app holds only the display it covers.
+            let playing = playing && covered != Some(monitor.id.as_str());
             let Some(assignment) = assignments.get(&monitor.id) else {
                 continue;
             };
@@ -470,10 +485,12 @@ impl EnginePlatform for Platform {
                 }
             }
 
-            let rect = (monitor.x, monitor.y, monitor.width, monitor.height);
-            if renderer.rect != rect {
-                let placement = unsafe {
-                    monitor_placement(host, monitor).and_then(|(x, y, width, height)| {
+            // Compare in parent coordinates: adding a display can move the
+            // desktop's origin while this monitor's screen rect stays the same.
+            match unsafe { monitor_placement(host, monitor) } {
+                Ok(rect) if renderer.rect != rect => {
+                    let (x, y, width, height) = rect;
+                    let moved = unsafe {
                         SetWindowPos(
                             renderer.clip,
                             host.insert_after,
@@ -483,19 +500,21 @@ impl EnginePlatform for Platform {
                             height,
                             SWP_NOACTIVATE,
                         )
-                        .map_err(|err| format!("Couldn't fit the wallpaper to this display: {err}"))
-                        .map(|()| (x, y, width, height))
-                    })
-                };
-                match placement {
-                    Ok(_) => {
-                        renderer.rect = rect;
-                        renderer.layout = None;
-                    }
-                    Err(message) => {
-                        errors.insert(monitor.id.clone(), message);
+                    };
+                    if let Err(err) = moved {
+                        errors.insert(
+                            monitor.id.clone(),
+                            format!("Couldn't fit the wallpaper to this display: {err}"),
+                        );
                         continue;
                     }
+                    renderer.rect = rect;
+                    renderer.layout = None;
+                }
+                Ok(_) => {}
+                Err(message) => {
+                    errors.insert(monitor.id.clone(), message);
+                    continue;
                 }
             }
 
@@ -779,7 +798,7 @@ impl Platform {
                     fit,
                     playing,
                     layout: None,
-                    rect: (monitor.x, monitor.y, monitor.width, monitor.height),
+                    rect: (x, y, width, height),
                 })
             })();
 

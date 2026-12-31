@@ -27,13 +27,15 @@ trait EnginePlatform {
     fn new() -> Self;
     fn running(&self) -> bool;
     fn monitors(&mut self) -> Vec<Monitor>;
-    fn fullscreen(&self) -> bool;
+    /// Id of the display covered by a fullscreen foreground app, if any.
+    fn fullscreen(&self) -> Option<String>;
     /// Reconcile live renderers with the desired state and return per-monitor errors.
     fn apply(
         &mut self,
         monitors: &[Monitor],
         assignments: &HashMap<String, Assignment>,
         playing: bool,
+        covered: Option<&str>,
     ) -> HashMap<String, String>;
     fn pump(&mut self, wait: Duration);
     fn shutdown(&mut self);
@@ -81,7 +83,7 @@ impl Shared {
                 paused: false,
                 engine: EngineStatus {
                     running: false,
-                    auto_paused: false,
+                    auto_paused_display: None,
                     working_set_mb: None,
                     errors: HashMap::new(),
                 },
@@ -264,7 +266,7 @@ impl Shared {
         &self,
         monitors: Vec<Monitor>,
         running: bool,
-        auto_paused: bool,
+        auto_paused_display: Option<String>,
         errors: HashMap<String, String>,
         working_set_mb: Option<f64>,
     ) {
@@ -273,7 +275,7 @@ impl Shared {
             inner.monitors = monitors;
             inner.engine = EngineStatus {
                 running,
-                auto_paused,
+                auto_paused_display,
                 working_set_mb,
                 errors,
             };
@@ -364,8 +366,8 @@ fn engine_main(shared: Arc<Shared>, ready: SyncSender<()>) {
             since_monitors = Instant::now();
         }
 
-        let auto_paused = platform.fullscreen();
-        let playing = !poll.paused && !auto_paused;
+        let covered = platform.fullscreen();
+        let playing = !poll.paused;
         let active: HashMap<String, Assignment> = monitors
             .iter()
             .filter_map(|monitor| {
@@ -375,7 +377,7 @@ fn engine_main(shared: Arc<Shared>, ready: SyncSender<()>) {
                     .map(|assignment| (monitor.id.clone(), assignment.clone()))
             })
             .collect();
-        let errors = platform.apply(&monitors, &active, playing);
+        let errors = platform.apply(&monitors, &active, playing, covered.as_deref());
 
         if since_memory.elapsed() >= MEMORY_REFRESH {
             memory_mb = process_memory_mb();
@@ -385,7 +387,7 @@ fn engine_main(shared: Arc<Shared>, ready: SyncSender<()>) {
         shared.publish(
             monitors.clone(),
             platform.running(),
-            auto_paused,
+            covered,
             errors,
             memory_mb,
         );
@@ -446,7 +448,7 @@ mod tests {
         shared.publish(
             vec![MockMonitor::monitor("display1")],
             true,
-            false,
+            None,
             HashMap::new(),
             None,
         );

@@ -19,7 +19,7 @@ interface DisplayMapProps {
   errors: Record<string, string>;
   selectedId: string | undefined;
   paused: boolean;
-  autoPaused: boolean;
+  autoPausedDisplay: string | null;
   mode: BackendMode;
   previewSrcFor: (monitorId: string) => string | undefined;
   busy: boolean;
@@ -87,7 +87,7 @@ export function DisplayMap({
   errors,
   selectedId,
   paused,
-  autoPaused,
+  autoPausedDisplay,
   mode,
   previewSrcFor,
   busy,
@@ -99,13 +99,12 @@ export function DisplayMap({
   const [stageRef, stageSize] = useElementSize<HTMLDivElement>(STAGE_FALLBACK);
   const layout = computeDesktopLayout(monitors, stageSize.width, stageSize.height, 26);
   const bounds = desktopBounds(monitors);
-  const held = paused || autoPaused;
 
   const statusFor = (monitorId: string): MonitorStatus => {
     const assignment = assignments[monitorId];
     if (!assignment?.videoPath) return "empty";
     if (errors[monitorId]) return "error";
-    return held ? "paused" : "live";
+    return paused || autoPausedDisplay === monitorId ? "paused" : "live";
   };
 
   const assignedCount = monitors.filter((monitor) => assignments[monitor.id]?.videoPath).length;

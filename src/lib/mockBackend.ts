@@ -208,7 +208,7 @@ export class MockBackend implements Backend {
       paused: this.paused,
       engine: {
         running: true,
-        autoPaused: false,
+        autoPausedDisplay: null,
         // Stand-in for the native process working set; the UI labels it as simulated.
         workingSetMb: Number((8.2 + Math.max(1, assigned) * 0.1).toFixed(1)),
         errors: {},

@@ -19,8 +19,8 @@ export interface Assignment {
 
 export interface EngineStatus {
   running: boolean;
-  /** True when a fullscreen app owns the foreground and playback is held. */
-  autoPaused: boolean;
+  /** Display held because a fullscreen app covers it, or null. */
+  autoPausedDisplay: string | null;
   /** Process working set in MiB, sampled on the native backend. */
   workingSetMb: number | null;
   errors: Record<string, string>;

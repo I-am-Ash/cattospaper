@@ -11,7 +11,7 @@ describe("MockBackend", () => {
     expect(snapshot.monitors.filter((monitor) => monitor.isPrimary)).toHaveLength(1);
     expect(snapshot.assignments["mock-builtin"]?.videoPath).toMatch(/misty-pines\.mp4$/);
     expect(snapshot.paused).toBe(false);
-    expect(snapshot.engine.autoPaused).toBe(false);
+    expect(snapshot.engine.autoPausedDisplay).toBeNull();
     expect(snapshot.engine.workingSetMb).toBeGreaterThan(0);
   });
 

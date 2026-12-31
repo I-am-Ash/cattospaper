@@ -15,7 +15,7 @@ export function Sidebar({ snapshot, mode, busy, onTogglePaused }: SidebarProps) 
   const assignedCount = snapshot.monitors.filter(
     (monitor) => snapshot.assignments[monitor.id]?.videoPath,
   ).length;
-  const { workingSetMb, autoPaused, running } = snapshot.engine;
+  const { workingSetMb, autoPausedDisplay, running } = snapshot.engine;
 
   let tone: "playing" | "paused" | "warning" | "idle" = "idle";
   let title = "Standing by";
@@ -28,10 +28,10 @@ export function Sidebar({ snapshot, mode, busy, onTogglePaused }: SidebarProps) 
     tone = "paused";
     title = "Paused";
     detail = "Wallpapers hold their current frame.";
-  } else if (autoPaused) {
+  } else if (autoPausedDisplay) {
     tone = "warning";
     title = "Paused for fullscreen";
-    detail = "Playback resumes when the fullscreen app loses focus.";
+    detail = "Only the covered display is paused.";
   } else if (assignedCount > 0) {
     tone = "playing";
     title = "Playing";

@@ -28,8 +28,8 @@ impl EnginePlatform for Platform {
         }]
     }
 
-    fn fullscreen(&self) -> bool {
-        false
+    fn fullscreen(&self) -> Option<String> {
+        None
     }
 
     fn apply(
@@ -37,6 +37,7 @@ impl EnginePlatform for Platform {
         _monitors: &[Monitor],
         _assignments: &HashMap<String, Assignment>,
         _playing: bool,
+        _covered: Option<&str>,
     ) -> HashMap<String, String> {
         HashMap::new()
     }

@@ -33,7 +33,7 @@ pub struct Assignment {
 #[serde(rename_all = "camelCase")]
 pub struct EngineStatus {
     pub running: bool,
-    pub auto_paused: bool,
+    pub auto_paused_display: Option<String>,
     pub working_set_mb: Option<f64>,
     pub errors: HashMap<String, String>,
 }

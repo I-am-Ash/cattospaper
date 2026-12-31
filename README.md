@@ -8,7 +8,7 @@ Featherwall is an open-source live wallpaper app for Windows, built to stay smal
 
 - **One video per display.** Assign an MP4, M4V, MOV, WMV, AVI, MKV or WebM file to each connected monitor and fit it with **Cover** or **Contain**.
 - **Dynamic displays.** Monitors are enumerated with `EnumDisplayMonitors`, so hot-plugging, unplugging and rearranging displays is picked up without restarting. Assignments for disconnected displays are remembered for when they return.
-- **Fullscreen auto-pause.** Playback pauses while a fullscreen app is in the foreground and resumes when it leaves.
+- **Fullscreen auto-pause.** Playback pauses on the display covered by a fullscreen foreground app and resumes when it leaves.
 - **Tray control.** Closing Settings destroys the WebView2 window and process; only the tray icon and the engine remain. The tray menu has **Open Settings**, **Pause / Resume** and **Quit**; left-clicking the tray icon reopens Settings.
 - **Persistent settings.** Assignments and fit modes are saved to JSON under the app config directory (`%APPDATA%\app.featherwall.desktop\settings.json`).
 - **Small footprint.** No bundled browser at runtime beyond the WebView2 settings window, no background updater or telemetry. The sidebar reports the engine's working set against a 20 MB goal.

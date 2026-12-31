@@ -171,7 +171,7 @@ describe("Featherwall settings UI (mock backend)", () => {
     const base = await backend.getSnapshot();
     vi.spyOn(backend, "getSnapshot").mockResolvedValue({
       ...base,
-      engine: { ...base.engine, autoPaused: true },
+      engine: { ...base.engine, autoPausedDisplay: base.monitors[0].id },
     });
 
     render(<App backend={backend} />);

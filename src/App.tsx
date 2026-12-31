@@ -203,11 +203,11 @@ export default function App({ backend: providedBackend }: AppProps) {
           </span>
         </header>
 
-        {snapshot.engine.autoPaused && (
+        {snapshot.engine.autoPausedDisplay && (
           <div className="banner" role="status">
             <PauseIcon />
             <span>
-              <strong>Fullscreen app in focus.</strong> Playback is paused and will resume
+              <strong>Fullscreen app in focus.</strong> That display is paused and will resume
               automatically.
             </span>
           </div>
@@ -220,7 +220,7 @@ export default function App({ backend: providedBackend }: AppProps) {
             errors={snapshot.engine.errors}
             selectedId={selectedMonitor?.id}
             paused={snapshot.paused}
-            autoPaused={snapshot.engine.autoPaused}
+            autoPausedDisplay={snapshot.engine.autoPausedDisplay}
             mode={backend.mode}
             previewSrcFor={(monitorId) => backend.previewSrc?.(monitorId)}
             busy={busy}
@@ -237,7 +237,7 @@ export default function App({ backend: providedBackend }: AppProps) {
             previewSrc={selectedMonitor ? backend.previewSrc?.(selectedMonitor.id) : undefined}
             error={selectedMonitor ? snapshot.engine.errors[selectedMonitor.id] : undefined}
             paused={snapshot.paused}
-            autoPaused={snapshot.engine.autoPaused}
+            autoPausedDisplay={snapshot.engine.autoPausedDisplay}
             mode={backend.mode}
             busy={busy}
             onChoose={chooseVideo}
