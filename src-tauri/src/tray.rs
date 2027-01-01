@@ -57,16 +57,20 @@ pub fn show_settings(app: &AppHandle) {
         return;
     }
 
-    match WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
-        .title("Cattos Paper")
-        .inner_size(1200.0, 780.0)
-        .min_inner_size(1000.0, 680.0)
-        .center()
-        .build()
-    {
-        Ok(window) => {
-            let _ = window.set_focus();
+    // Build off this thread: doing it inside an event handler can deadlock WebView2.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        match WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("index.html".into()))
+            .title("Cattos Paper")
+            .inner_size(1200.0, 780.0)
+            .min_inner_size(1000.0, 680.0)
+            .center()
+            .build()
+        {
+            Ok(window) => {
+                let _ = window.set_focus();
+            }
+            Err(err) => eprintln!("Cattos Paper: could not open settings: {err}"),
         }
-        Err(err) => eprintln!("Cattos Paper: could not open settings: {err}"),
-    }
+    });
 }

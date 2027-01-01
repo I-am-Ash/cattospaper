@@ -134,7 +134,7 @@ button:focus-visible {
   width: 35px;
   height: 35px;
   color: var(--accent);
-  filter: drop-shadow(0 6px 18px rgba(216, 243, 107, 0.15));
+  filter: drop-shadow(0 0 9px rgba(216, 243, 107, 0.75));
 }
 
 .brand-copy {
@@ -1920,6 +1920,7 @@ button:focus-visible {
 }
 
 .splash-mark {
+  filter: drop-shadow(0 0 14px rgba(216, 243, 107, 0.75));
   width: 48px;
   height: 48px;
   margin-bottom: 14px;

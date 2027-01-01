@@ -22,21 +22,10 @@ function StrokeIcon({ children, ...props }: IconProps) {
   );
 }
 
-export function FeatherMark({ className }: { className?: string }) {
+export function CatMark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden="true" focusable="false">
-      <rect width="32" height="32" rx="9" fill="currentColor" />
-      <path
-        d="M8.8 23.4c8.4-.5 13.7-4.4 14.7-12.9-4.2.5-8.1 1.8-10.6 4.4-2 2-2.8 4.6-2.8 6.7"
-        fill="#10150c"
-      />
-      <path
-        d="M8.4 24.2c3.9-5.6 8.1-9.2 13.8-12.6"
-        stroke="#d8f36b"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        fill="none"
-      />
+    <svg className={className} viewBox="6 4 52 60" fill="currentColor" aria-hidden="true">
+      <path fillRule="evenodd" d="M14 52V12l13 11h10l13-11v40q0 4-4 4H18q-4 0-4-4ZM20.5 36a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0ZM36.5 36a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0ZM29 44h6l-3 4Z" />
     </svg>
   );
 }

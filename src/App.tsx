@@ -10,7 +10,7 @@ import { Sidebar } from "./components/Sidebar";
 import {
   AlertIcon,
   CloseIcon,
-  FeatherMark,
+  CatMark,
   FlaskIcon,
   PauseIcon,
 } from "./components/Icons";
@@ -101,7 +101,7 @@ export default function App({ backend: providedBackend }: AppProps) {
     return (
       <div className="splash">
         <div className="splash-card">
-          <FeatherMark className="splash-mark" />
+          <CatMark className="splash-mark" />
           {loading && !loadError ? (
             <>
               <h1>Waking the engine</h1>

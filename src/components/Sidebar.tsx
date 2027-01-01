@@ -1,6 +1,6 @@
 import type { BackendMode, Snapshot } from "../types";
 import { formatWorkingSet } from "../lib/format";
-import { FeatherMark, MonitorIcon, PauseIcon, PlayIcon } from "./Icons";
+import { CatMark, MonitorIcon, PauseIcon, PlayIcon } from "./Icons";
 
 interface SidebarProps {
   snapshot: Snapshot;
@@ -53,7 +53,7 @@ export function Sidebar({ snapshot, mode, busy, onTogglePaused }: SidebarProps) 
   return (
     <aside className="sidebar">
       <div className="brand">
-        <FeatherMark className="brand-mark" />
+        <CatMark className="brand-mark" />
         <div className="brand-copy">
           <span className="brand-name">Cattos Paper</span>
           <span className="brand-tag">Live wallpaper, quietly.</span>

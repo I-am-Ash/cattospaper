@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="17" fill="#10150c"/>
-  <rect x="5" y="5" width="54" height="54" rx="14" fill="#d8f36b"/>
-  <path d="M15 45.5c16.5-1 27-8.6 28.8-25.3-8.2 1-15.8 3.5-20.7 8.6-3.9 4-5.6 9-5.8 13.1" fill="#10150c"/>
-  <path d="M14.3 47c7.6-11 15.8-18 27-24.6" stroke="#d8f36b" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+  <defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter></defs>
+  <rect width="64" height="64" rx="15" fill="#14170f"/>
+  <path d="M14 52V12l13 11h10l13-11v40q0 4-4 4H18q-4 0-4-4Z" fill="#d8f36b" filter="url(#glow)"/>
+  <path d="M14 52V12l13 11h10l13-11v40q0 4-4 4H18q-4 0-4-4Z" fill="#d8f36b"/>
+  <g fill="#14170f"><circle cx="24" cy="36" r="3.5"/><circle cx="40" cy="36" r="3.5"/><path d="M29 44h6l-3 4Z"/></g>
 </svg>
