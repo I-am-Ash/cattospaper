@@ -18,6 +18,6 @@ Object.defineProperty(HTMLMediaElement.prototype, "pause", {
 });
 
 if (!URL.createObjectURL) {
-  URL.createObjectURL = vi.fn(() => "blob:featherwall-test");
+  URL.createObjectURL = vi.fn(() => "blob:cattos-paper-test");
   URL.revokeObjectURL = vi.fn();
 }

@@ -1,8 +1,8 @@
-# Featherwall
+# Cattos Paper
 
-Featherwall is an open-source live wallpaper app for Windows, built to stay small and quiet in the background. It plays a muted looping video behind your desktop icons, with a separate wallpaper for every display. The settings UI is React + TypeScript in a Tauri v2 window; the wallpaper engine is Rust + Win32 + Media Foundation.
+Cattos Paper is an open-source live wallpaper app for Windows, built to stay small and quiet in the background. It plays a muted looping video behind your desktop icons, with a separate wallpaper for every display. The settings UI is React + TypeScript in a Tauri v2 window; the wallpaper engine is Rust + Win32 + Media Foundation.
 
-![Featherwall settings UI in preview mode](docs/screenshot.png)
+![Cattos Paper settings UI in preview mode](docs/screenshot.png)
 
 ## What it does
 
@@ -10,7 +10,7 @@ Featherwall is an open-source live wallpaper app for Windows, built to stay smal
 - **Dynamic displays.** Monitors are enumerated with `EnumDisplayMonitors`, so hot-plugging, unplugging and rearranging displays is picked up without restarting. Assignments for disconnected displays are remembered for when they return.
 - **Fullscreen auto-pause.** Playback pauses on the display covered by a fullscreen foreground app and resumes when it leaves.
 - **Tray control.** Closing Settings destroys the WebView2 window and process; only the tray icon and the engine remain. The tray menu has **Open Settings**, **Pause / Resume** and **Quit**; left-clicking the tray icon reopens Settings.
-- **Persistent settings.** Assignments and fit modes are saved to JSON under the app config directory (`%APPDATA%\app.featherwall.desktop\settings.json`).
+- **Persistent settings.** Assignments and fit modes are saved to JSON under the app config directory (`%APPDATA%\app.cattospaper.desktop\settings.json`).
 - **Small footprint.** No bundled browser at runtime beyond the WebView2 settings window, no background updater or telemetry. The sidebar reports the engine's working set against a 20 MB goal.
 - **Preview mode.** The UI runs outside Tauri with a mock backend and mock displays, so it can be developed and tested on Linux or macOS.
 

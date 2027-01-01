@@ -19,7 +19,7 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, MapWindowPoints,
+    CreateSolidBrush, DeleteObject, EnumDisplayDevicesW, DISPLAY_DEVICEW, EnumDisplayMonitors, GetMonitorInfoW, MapWindowPoints,
     MonitorFromWindow, HBRUSH, HDC, HGDIOBJ, HMONITOR, MONITORINFO, MONITORINFOEXW,
     MONITOR_DEFAULTTONEAREST,
 };
@@ -37,16 +37,16 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::UrlCreateFromPathW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW,
-    FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, IsIconic,
+    FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, IsIconic, IsZoomed, WS_CAPTION,
     IsWindow, IsWindowVisible, LoadCursorW, MoveWindow, PeekMessageW, RegisterClassExW,
     SendMessageTimeoutW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, TranslateMessage,
-    UnregisterClassW, HCURSOR, HICON, WNDCLASSEXW, GWL_EXSTYLE, IDC_ARROW, LWA_ALPHA,
+    UnregisterClassW, HCURSOR, HICON, WNDCLASSEXW, GWL_EXSTYLE, GWL_STYLE, IDC_ARROW, LWA_ALPHA,
     MONITORINFOF_PRIMARY, MSG, PM_REMOVE, SMTO_NORMAL, SWP_NOACTIVATE, SW_SHOWNOACTIVATE,
     WINDOW_EX_STYLE, WNDCLASS_STYLES, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
-const CLASS_NAME: PCWSTR = w!("FeatherwallSurface");
+const CLASS_NAME: PCWSTR = w!("CattosPaperSurface");
 const WM_SPAWN_WORKER: u32 = 0x052C;
 
 pub struct Platform {
@@ -59,6 +59,7 @@ pub struct Platform {
     init_error: Option<String>,
     factory: Option<IMFMediaEngineClassFactory>,
     manager: Option<IMFDXGIDeviceManager>,
+    device: Option<ID3D11Device>,
     host: Option<DesktopHost>,
     renderers: HashMap<String, Renderer>,
     /// Failed (path, fit) pairs, so a broken file is not retried every tick.
@@ -164,7 +165,9 @@ unsafe extern "system" fn enum_monitor(
             .trim_start_matches("display");
         let rect = info.monitorInfo.rcMonitor;
         found.push(Monitor {
-            id: trimmed.to_ascii_lowercase().replace(' ', "-"),
+            // The device path survives reconnects; DISPLAYn numbers get reassigned.
+            id: device_path(&info.szDevice)
+                .unwrap_or_else(|| trimmed.to_ascii_lowercase()),
             name: format!("Display {number}"),
             x: rect.left,
             y: rect.top,
@@ -174,6 +177,19 @@ unsafe extern "system" fn enum_monitor(
         });
     }
     BOOL(1)
+}
+
+unsafe fn device_path(adapter: &[u16]) -> Option<String> {
+    let mut display = DISPLAY_DEVICEW {
+        cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
+        ..Default::default()
+    };
+    // 1 = EDD_GET_DEVICE_INTERFACE_NAME
+    if !EnumDisplayDevicesW(PCWSTR(adapter.as_ptr()), 0, &mut display, 1).as_bool() {
+        return None;
+    }
+    let end = display.DeviceID.iter().position(|&unit| unit == 0)?;
+    (end > 0).then(|| String::from_utf16_lossy(&display.DeviceID[..end]))
 }
 
 unsafe extern "system" fn find_def_view(top: HWND, lparam: LPARAM) -> BOOL {
@@ -186,8 +202,9 @@ unsafe extern "system" fn find_def_view(top: HWND, lparam: LPARAM) -> BOOL {
     BOOL(1)
 }
 
-fn init_graphics() -> windows::core::Result<(IMFMediaEngineClassFactory, IMFDXGIDeviceManager)>
-{
+type Graphics = (IMFMediaEngineClassFactory, IMFDXGIDeviceManager, ID3D11Device);
+
+fn init_graphics() -> windows::core::Result<Graphics> {
     unsafe {
         let factory: IMFMediaEngineClassFactory =
             CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_INPROC_SERVER)?;
@@ -221,7 +238,7 @@ fn init_graphics() -> windows::core::Result<(IMFMediaEngineClassFactory, IMFDXGI
         MFCreateDXGIDeviceManager(&mut reset_token, &mut manager)?;
         let manager = manager.ok_or_else(|| windows::core::Error::from_hresult(E_FAIL))?;
         manager.ResetDevice(&device, reset_token)?;
-        Ok((factory, manager))
+        Ok((factory, manager, device))
     }
 }
 
@@ -237,6 +254,7 @@ impl EnginePlatform for Platform {
             init_error: None,
             factory: None,
             manager: None,
+            device: None,
             host: None,
             renderers: HashMap::new(),
             failures: HashMap::new(),
@@ -271,9 +289,10 @@ impl EnginePlatform for Platform {
             platform.mf_started = true;
 
             match init_graphics() {
-                Ok((factory, manager)) => {
+                Ok((factory, manager, device)) => {
                     platform.factory = Some(factory);
                     platform.manager = Some(manager);
+                    platform.device = Some(device);
                     platform.started = true;
                 }
                 Err(err) => {
@@ -324,6 +343,13 @@ impl EnginePlatform for Platform {
                 }
             }
 
+            // A maximized captioned window is not fullscreen, even with no taskbar.
+            if IsZoomed(window).as_bool()
+                && GetWindowLongW(window, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0
+            {
+                return None;
+            }
+
             let mut window_rect = RECT::default();
             if GetWindowRect(window, &mut window_rect).is_err() {
                 return None;
@@ -348,7 +374,7 @@ impl EnginePlatform for Platform {
             }
             // Report the display's id so only its wallpaper pauses.
             let mut found: Vec<Monitor> = Vec::new();
-            enum_monitor(
+            let _ = enum_monitor(
                 hmonitor,
                 HDC::default(),
                 std::ptr::null_mut(),
@@ -378,6 +404,20 @@ impl EnginePlatform for Platform {
                 }
             }
             return errors;
+        }
+
+        let lost = self
+            .device
+            .as_ref()
+            .is_some_and(|device| unsafe { device.GetDeviceRemovedReason() }.is_err());
+        if lost {
+            self.renderers.clear();
+            self.failures.clear();
+            if let Ok((factory, manager, device)) = init_graphics() {
+                self.factory = Some(factory);
+                self.manager = Some(manager);
+                self.device = Some(device);
+            }
         }
 
         let host_ok = match self.host {
@@ -601,7 +641,7 @@ impl Platform {
         };
         if unsafe { RegisterClassExW(&class) } == 0 {
             // A second engine instance in the same process would collide here,
-            // but Featherwall only ever starts one.
+            // but Cattos Paper only ever starts one.
             return Err(format!(
                 "RegisterClassExW failed: {}",
                 windows::core::Error::from_win32()
@@ -853,18 +893,19 @@ unsafe fn file_url(path: &str) -> windows::core::Result<String> {
 /// Re-parent the top-level popup into the desktop host as a clipped child.
 unsafe fn attach_to_desktop(clip: HWND, host: DesktopHost) -> Result<(), String> {
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetParent, GetWindowLongPtrW, SetParent, SetWindowLongPtrW, GWL_STYLE, SWP_FRAMECHANGED,
+        GetParent, GetWindowLongPtrW, SetParent, SetWindowLongPtrW, SWP_FRAMECHANGED,
         SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     };
 
+    // Become a child first: GetParent reports the owner, not the parent, of a popup.
+    let style = GetWindowLongPtrW(clip, GWL_STYLE) as u32;
+    let child_style = (style & !WS_POPUP.0) | (WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS).0;
+    SetWindowLongPtrW(clip, GWL_STYLE, child_style as isize);
     // SetParent returns NULL on success when the old parent was the desktop.
     let _ = SetParent(clip, Some(host.parent));
     if GetParent(clip).ok() != Some(host.parent) {
         return Err("Couldn't attach the wallpaper to the desktop.".to_string());
     }
-    let style = GetWindowLongPtrW(clip, GWL_STYLE) as u32;
-    let child_style = (style & !WS_POPUP.0) | (WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS).0;
-    SetWindowLongPtrW(clip, GWL_STYLE, child_style as isize);
     let _ = SetWindowPos(
         clip,
         None,

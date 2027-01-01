@@ -24,11 +24,16 @@ pub fn run() {
         ])
         .setup(|app| {
             let saved = settings::load(app.handle());
+            let first_run = saved.assignments.is_empty();
             let shared = Arc::new(Shared::new(saved.assignments));
             shared.attach(app.handle().clone());
             let handle = EngineHandle::start(shared.clone());
             app.manage(AppState::new(shared, handle));
             tray::build_tray(app.handle())?;
+            // WebView2 is the memory hog, so start in the tray once set up.
+            if first_run {
+                tray::show_settings(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -42,7 +47,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while building Featherwall")
+        .expect("error while building Cattos Paper")
         .run(|app, event| match event {
             // Closing every window only sends the app to the tray.
             RunEvent::ExitRequested {

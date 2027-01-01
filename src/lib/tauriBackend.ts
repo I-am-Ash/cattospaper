@@ -28,7 +28,7 @@ export class TauriBackend implements Backend {
         else unlisten = stop;
       })
       .catch((error: unknown) => {
-        console.error("Failed to listen for Featherwall snapshots", error);
+        console.error("Failed to listen for Cattos Paper snapshots", error);
       });
 
     return () => {

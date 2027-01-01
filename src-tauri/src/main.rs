@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    featherwall_lib::run()
+    cattos_paper_lib::run()
 }

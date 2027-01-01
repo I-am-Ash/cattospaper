@@ -20,7 +20,7 @@ function displayButtons() {
   return screen.getAllByRole("button", { name: /^Display \d+:/ });
 }
 
-describe("Featherwall settings UI (mock backend)", () => {
+describe("Cattos Paper settings UI (mock backend)", () => {
   it("renders every mock display with the primary selected and playing", async () => {
     await renderApp();
 

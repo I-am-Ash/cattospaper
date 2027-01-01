@@ -1,4 +1,4 @@
-Fonts bundled with Featherwall
+Fonts bundled with Cattos Paper
 
 ===== jetbrains-mono =====
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)

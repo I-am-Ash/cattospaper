@@ -1,15 +1,15 @@
 [package]
-name = "featherwall"
+name = "cattos-paper"
 version = "0.1.0"
 description = "A featherweight live wallpaper engine for Windows."
-authors = ["Featherwall contributors"]
+authors = ["Cattos Paper contributors"]
 edition = "2021"
 rust-version = "1.77.2"
 license = "MIT"
 publish = false
 
 [lib]
-name = "featherwall_lib"
+name = "cattos_paper_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

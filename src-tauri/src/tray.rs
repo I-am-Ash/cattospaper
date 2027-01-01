@@ -10,9 +10,9 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &pause, &separator, &quit])?;
 
-    let mut builder = TrayIconBuilder::with_id("featherwall-tray")
+    let mut builder = TrayIconBuilder::with_id("cattos-paper-tray")
         .menu(&menu)
-        .tooltip("Featherwall")
+        .tooltip("Cattos Paper")
         .show_menu_on_left_click(false);
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
@@ -58,7 +58,7 @@ pub fn show_settings(app: &AppHandle) {
     }
 
     match WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
-        .title("Featherwall")
+        .title("Cattos Paper")
         .inner_size(1200.0, 780.0)
         .min_inner_size(1000.0, 680.0)
         .center()
@@ -67,6 +67,6 @@ pub fn show_settings(app: &AppHandle) {
         Ok(window) => {
             let _ = window.set_focus();
         }
-        Err(err) => eprintln!("Featherwall: could not open settings: {err}"),
+        Err(err) => eprintln!("Cattos Paper: could not open settings: {err}"),
     }
 }

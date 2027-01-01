@@ -28,6 +28,10 @@ export function Sidebar({ snapshot, mode, busy, onTogglePaused }: SidebarProps) 
     tone = "paused";
     title = "Paused";
     detail = "Wallpapers hold their current frame.";
+  } else if (Object.keys(snapshot.engine.errors).length > 0) {
+    tone = "warning";
+    title = "Needs attention";
+    detail = "Open the marked display for details.";
   } else if (autoPausedDisplay) {
     tone = "warning";
     title = "Paused for fullscreen";
@@ -51,7 +55,7 @@ export function Sidebar({ snapshot, mode, busy, onTogglePaused }: SidebarProps) 
       <div className="brand">
         <FeatherMark className="brand-mark" />
         <div className="brand-copy">
-          <span className="brand-name">Featherwall</span>
+          <span className="brand-name">Cattos Paper</span>
           <span className="brand-tag">Live wallpaper, quietly.</span>
         </div>
       </div>

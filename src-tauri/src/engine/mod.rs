@@ -317,9 +317,9 @@ impl EngineHandle {
         let (ready_tx, ready_rx) = mpsc::sync_channel::<()>(1);
         let thread_shared = shared.clone();
         let thread = thread::Builder::new()
-            .name("featherwall-engine".into())
+            .name("cattos-paper-engine".into())
             .spawn(move || engine_main(thread_shared, ready_tx))
-            .expect("failed to spawn the Featherwall engine thread");
+            .expect("failed to spawn the Cattos Paper engine thread");
         // Wait for the first snapshot so the UI opens with the display list.
         let _ = ready_rx.recv_timeout(Duration::from_secs(5));
         Self {
@@ -458,7 +458,7 @@ mod tests {
         assert!(shared.clear_video("missing").is_err());
 
         // A real temporary file passes validation.
-        let path = std::env::temp_dir().join(format!("featherwall-test-{}.mp4", std::process::id()));
+        let path = std::env::temp_dir().join(format!("cattos-paper-test-{}.mp4", std::process::id()));
         std::fs::write(&path, b"not really a video").unwrap();
         let path_str = path.to_string_lossy().to_string();
 

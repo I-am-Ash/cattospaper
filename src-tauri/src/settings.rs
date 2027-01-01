@@ -39,7 +39,7 @@ pub fn load(app: &AppHandle) -> Settings {
             settings
         }
         Err(err) => {
-            eprintln!("Featherwall: ignoring unreadable settings file: {err}");
+            eprintln!("Cattos Paper: ignoring unreadable settings file: {err}");
             Settings::default()
         }
     }

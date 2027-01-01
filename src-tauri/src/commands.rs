@@ -32,7 +32,7 @@ fn persist(app: &AppHandle, shared: &Shared) {
         assignments: shared.persisted_assignments(),
     };
     if let Err(err) = settings::save(app, &settings) {
-        eprintln!("Featherwall: could not save settings: {err}");
+        eprintln!("Cattos Paper: could not save settings: {err}");
     }
 }
 
