@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { FitMode, Snapshot } from "../types";
+import type { FitMode, PetMode, Snapshot } from "../types";
 import type { Backend } from "./backend";
 
 const VIDEO_EXTENSIONS = ["mp4", "m4v", "mov", "wmv", "avi", "mkv", "webm", "jpg", "jpeg", "png", "bmp"];
@@ -61,6 +61,10 @@ export class TauriBackend implements Backend {
 
   setStartupEnabled(enabled: boolean): Promise<Snapshot> {
     return invoke<Snapshot>("set_startup_enabled", { enabled });
+  }
+
+  setPetMode(mode: PetMode): Promise<Snapshot> {
+    return invoke<Snapshot>("set_pet_mode", { mode });
   }
 
   setPaused(paused: boolean): Promise<Snapshot> {

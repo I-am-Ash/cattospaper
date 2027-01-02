@@ -28,7 +28,7 @@ impl EnginePlatform for Platform {
         }]
     }
 
-    fn fullscreen(&self) -> Option<String> {
+    fn fullscreen(&self, _monitors: &[Monitor]) -> Option<String> {
         None
     }
 

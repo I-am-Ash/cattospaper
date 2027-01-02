@@ -1,4 +1,4 @@
-import type { Assignment, FitMode, Monitor, Snapshot } from "../types";
+import type { Assignment, FitMode, Monitor, PetMode, Snapshot } from "../types";
 import type { Backend } from "./backend";
 
 /**
@@ -47,6 +47,7 @@ export class MockBackend implements Backend {
 
   private paused = false;
   private startupEnabled = false;
+  private petMode: PetMode = "off";
   private listeners = new Set<(snapshot: Snapshot) => void>();
   private previewUrls = new Map<string, string>();
   private pendingPick: { name: string; url: string } | null = null;
@@ -150,6 +151,11 @@ export class MockBackend implements Backend {
     return this.commit();
   }
 
+  async setPetMode(mode: PetMode): Promise<Snapshot> {
+    this.petMode = mode;
+    return this.commit();
+  }
+
   async addMockDisplay(): Promise<Snapshot> {
     const rightEdge = Math.max(...this.monitors.map((monitor) => monitor.x + monitor.width));
     const topEdge = Math.min(...this.monitors.map((monitor) => monitor.y));
@@ -213,6 +219,7 @@ export class MockBackend implements Backend {
       ),
       paused: this.paused,
       startupEnabled: this.startupEnabled,
+      petMode: this.petMode,
       engine: {
         running: true,
         autoPausedDisplay: null,

@@ -1,5 +1,5 @@
 use crate::engine::is_supported_video;
-use crate::model::Assignment;
+use crate::model::{Assignment, PetMode};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager};
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub assignments: HashMap<String, Assignment>,
+    pub pet_mode: PetMode,
 }
 
 fn settings_path(app: &AppHandle) -> Option<PathBuf> {

@@ -1,5 +1,7 @@
 export type FitMode = "cover" | "contain";
 
+export type PetMode = "off" | "cat" | "dog";
+
 export type BackendMode = "mock" | "tauri";
 
 export interface Monitor {
@@ -33,6 +35,8 @@ export interface Snapshot {
   paused: boolean;
   /** Whether the app is registered to start in the current Windows user session. */
   startupEnabled: boolean;
+  /** Taskbar pet selection (auto-killed whenever a fullscreen game runs). */
+  petMode: PetMode;
   engine: EngineStatus;
   version: string;
 }

@@ -1,5 +1,5 @@
 use crate::engine::{EngineHandle, Shared};
-use crate::model::{FitMode, Snapshot};
+use crate::model::{FitMode, PetMode, Snapshot};
 use crate::settings::{self, Settings};
 use crate::startup;
 use std::sync::{Arc, Mutex};
@@ -28,9 +28,10 @@ impl AppState {
     }
 }
 
-fn persist(app: &AppHandle, shared: &Shared) {
+pub fn persist(app: &AppHandle, shared: &Shared) {
     let settings = Settings {
         assignments: shared.persisted_assignments(),
+        pet_mode: shared.pet_mode(),
     };
     if let Err(err) = settings::save(app, &settings) {
         eprintln!("Cattos Paper: could not save settings: {err}");
@@ -88,6 +89,17 @@ pub fn set_fit(
 #[tauri::command]
 pub fn set_paused(state: State<'_, AppState>, paused: bool) -> Snapshot {
     state.shared.set_paused(paused)
+}
+
+#[tauri::command]
+pub fn set_pet_mode(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mode: PetMode,
+) -> Snapshot {
+    let snapshot = state.shared.set_pet_mode(mode);
+    persist(&app, &state.shared);
+    snapshot
 }
 
 #[tauri::command]

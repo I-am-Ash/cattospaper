@@ -1,4 +1,4 @@
-import type { BackendMode, Snapshot } from "../types";
+import type { BackendMode, PetMode, Snapshot } from "../types";
 import { formatWorkingSet } from "../lib/format";
 import { CatMark, MonitorIcon, PauseIcon, PlayIcon } from "./Icons";
 
@@ -8,11 +8,18 @@ interface SidebarProps {
   busy: boolean;
   onTogglePaused: () => void;
   onToggleStartup: () => void;
+  onSetPetMode: (mode: PetMode) => void;
 }
+
+const PET_OPTIONS: Array<{ value: PetMode; label: string }> = [
+  { value: "off", label: "Off" },
+  { value: "cat", label: "Cat" },
+  { value: "dog", label: "Dog" },
+];
 
 const MEMORY_TARGET_MB = 100;
 
-export function Sidebar({ snapshot, mode, busy, onTogglePaused, onToggleStartup }: SidebarProps) {
+export function Sidebar({ snapshot, mode, busy, onTogglePaused, onToggleStartup, onSetPetMode }: SidebarProps) {
   const assignedCount = snapshot.monitors.filter(
     (monitor) => snapshot.assignments[monitor.id]?.videoPath,
   ).length;
@@ -93,6 +100,28 @@ export function Sidebar({ snapshot, mode, busy, onTogglePaused, onToggleStartup 
           />
           <span>Start with Windows</span>
         </label>
+
+        <div className="pet-control">
+          <span className="pet-label" id="pet-label">
+            Desktop pet
+          </span>
+          <div className="segmented segmented-3" role="radiogroup" aria-labelledby="pet-label">
+            {PET_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={snapshot.petMode === option.value}
+                className={snapshot.petMode === option.value ? "is-active" : undefined}
+                onClick={() => onSetPetMode(option.value)}
+                disabled={busy}
+              >
+                <span>{option.label}</span>
+              </button>
+            ))}
+          </div>
+          <p className="pet-help">Stops automatically while a game is fullscreen.</p>
+        </div>
 
         <dl className="engine-facts">
           <div>

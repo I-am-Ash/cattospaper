@@ -19,9 +19,9 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, EnumDisplayDevicesW, DISPLAY_DEVICEW, EnumDisplayMonitors, GetMonitorInfoW, MapWindowPoints,
-    MonitorFromWindow, HBRUSH, HDC, HGDIOBJ, HMONITOR, MONITORINFO, MONITORINFOEXW,
-    MONITOR_DEFAULTTONEAREST,
+    CreateSolidBrush, DeleteObject, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW,
+    MapWindowPoints, MonitorFromWindow, DISPLAY_DEVICEW, HBRUSH, HDC, HGDIOBJ, HMONITOR,
+    MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::Media::MediaFoundation::{
     IMFAttributes, IMFDXGIDeviceManager, IMFMediaEngine, IMFMediaEngineClassFactory,
@@ -31,7 +31,8 @@ use windows::Win32::Media::MediaFoundation::{
     MF_MEDIA_ENGINE_PLAYBACK_HWND, MF_VERSION,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, CLSCTX_INPROC_SERVER,
+    COINIT_MULTITHREADED,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
@@ -39,17 +40,19 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW,
-    FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetParent, IsIconic, IsZoomed, WS_CAPTION,
-    IsWindow, IsWindowVisible, LoadCursorW, MoveWindow, PeekMessageW, RegisterClassExW,
-    SendMessageTimeoutW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, TranslateMessage,
-    UnregisterClassW, HCURSOR, HICON, WNDCLASSEXW, GWL_EXSTYLE, GWL_STYLE, IDC_ARROW, LWA_ALPHA,
-    MONITORINFOF_PRIMARY, MSG, PM_REMOVE, SMTO_NORMAL, SWP_NOACTIVATE, SW_SHOWNOACTIVATE,
-    WINDOW_EX_STYLE, WNDCLASS_STYLES, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
+    FindWindowW, GetClassNameW, GetForegroundWindow, GetParent, GetWindowLongW, GetWindowRect,
+    IsIconic, IsWindow, IsWindowVisible, IsZoomed, LoadCursorW, MoveWindow, PeekMessageW,
+    RegisterClassExW, SendMessageTimeoutW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
+    TranslateMessage, UnregisterClassW, GWL_EXSTYLE, GWL_STYLE, HCURSOR, HICON, IDC_ARROW,
+    LWA_ALPHA, MONITORINFOF_PRIMARY, MSG, PM_REMOVE, SMTO_NORMAL, SWP_NOACTIVATE,
+    SW_SHOWNOACTIVATE, WINDOW_EX_STYLE, WNDCLASSEXW, WNDCLASS_STYLES, WS_CAPTION, WS_CHILD,
+    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 const CLASS_NAME: PCWSTR = w!("CattosPaperSurface");
 const WM_SPAWN_WORKER: u32 = 0x052C;
+const HOST_VERIFY_INTERVAL: Duration = Duration::from_secs(2);
 
 pub struct Platform {
     instance: Option<HINSTANCE>,
@@ -65,6 +68,8 @@ pub struct Platform {
     device: Option<ID3D11Device>,
     host: Option<DesktopHost>,
     host_retry: RetryBackoff,
+    last_host_check: Instant,
+    last_monitors: Vec<Monitor>,
     renderers: HashMap<String, Renderer>,
     /// Keep a bounded retry rate for temporarily unavailable media or desktop surfaces.
     failures: HashMap<String, RendererFailure>,
@@ -181,8 +186,7 @@ unsafe extern "system" fn enum_monitor(
         let rect = info.monitorInfo.rcMonitor;
         found.push(Monitor {
             // The device path survives reconnects; DISPLAYn numbers get reassigned.
-            id: device_path(&info.szDevice)
-                .unwrap_or_else(|| trimmed.to_ascii_lowercase()),
+            id: device_path(&info.szDevice).unwrap_or_else(|| trimmed.to_ascii_lowercase()),
             name: format!("Display {number}"),
             x: rect.left,
             y: rect.top,
@@ -291,18 +295,23 @@ impl EnginePlatform for Platform {
             device: None,
             host: None,
             host_retry: RetryBackoff::default(),
+            last_host_check: Instant::now(),
+            last_monitors: Vec::new(),
             renderers: HashMap::new(),
             failures: HashMap::new(),
             photos: HashMap::new(),
         };
 
-        platform.retry_initialize();
+        // Only initialize COM at startup so photo-only mode uses near-zero RAM.
+        if let Err(err) = platform.ensure_com() {
+            platform.init_error = Some(err);
+        }
 
         platform
     }
 
     fn running(&self) -> bool {
-        self.started
+        self.started || self.com_initialized
     }
 
     fn monitors(&mut self) -> Vec<Monitor> {
@@ -321,7 +330,7 @@ impl EnginePlatform for Platform {
         found
     }
 
-    fn fullscreen(&self) -> Option<String> {
+    fn fullscreen(&self, monitors: &[Monitor]) -> Option<String> {
         unsafe {
             let window = GetForegroundWindow();
             if window.0.is_null() {
@@ -369,15 +378,19 @@ impl EnginePlatform for Platform {
             if !covered {
                 return None;
             }
-            // Report the display's id so only its wallpaper pauses.
-            let mut found: Vec<Monitor> = Vec::new();
-            let _ = enum_monitor(
-                hmonitor,
-                HDC::default(),
-                std::ptr::null_mut(),
-                LPARAM(&mut found as *mut Vec<Monitor> as isize),
-            );
-            found.pop().map(|display| display.id)
+
+            // Match against the already-enumerated monitors slice (avoids EnumDisplayDevicesW).
+            let width = monitor.right - monitor.left;
+            let height = monitor.bottom - monitor.top;
+            monitors
+                .iter()
+                .find(|m| {
+                    m.x == monitor.left
+                        && m.y == monitor.top
+                        && m.width == width
+                        && m.height == height
+                })
+                .map(|m| m.id.clone())
         }
     }
 
@@ -390,22 +403,8 @@ impl EnginePlatform for Platform {
     ) -> HashMap<String, String> {
         let mut errors = HashMap::new();
 
-        let lost = self
-            .device
-            .as_ref()
-            .is_some_and(|device| unsafe { device.GetDeviceRemovedReason() }.is_err());
-        if lost {
-            self.renderers.clear();
-            self.failures.clear();
-            self.factory = None;
-            self.manager = None;
-            self.device = None;
-            self.started = false;
-            self.init_retry.reset();
-        }
-        self.retry_initialize();
-
-        if self.com_initialized {
+        // 1. Photos only need COM + Windows' built-in IDesktopWallpaper.
+        if self.ensure_com().is_ok() {
             self.photos.retain(|id, (path, _)| {
                 monitors.iter().any(|monitor| &monitor.id == id)
                     && assignments.get(id).and_then(|a| a.video_path.as_ref()) == Some(path)
@@ -434,25 +433,65 @@ impl EnginePlatform for Platform {
             }
         }
 
+        // 2. Skip (or tear down) D3D11 + Media Foundation if no monitor uses video.
+        let needs_video = monitors.iter().any(|monitor| {
+            assignments
+                .get(&monitor.id)
+                .and_then(|a| a.video_path.as_deref())
+                .is_some_and(|p| !is_photo(p))
+        });
+        if !needs_video {
+            if self.started || self.mf_started || self.device.is_some() {
+                self.release_video_engine();
+            }
+            self.last_monitors.clear();
+            return errors;
+        }
+
+        // 3. Lazy-init or recover D3D11 + Media Foundation when video is active.
+        let lost = self
+            .device
+            .as_ref()
+            .is_some_and(|device| unsafe { device.GetDeviceRemovedReason() }.is_err());
+        if lost {
+            self.release_video_engine();
+        }
+        self.retry_initialize();
+
         if !self.started {
             let reason = self.init_error.as_deref().unwrap_or("initializing");
             for (id, assignment) in assignments {
                 if assignment.video_path.as_deref().is_some_and(|path| !is_photo(path)) {
-                    errors.insert(id.clone(), format!("Playback engine unavailable: {reason} (retrying)"));
+                    errors.insert(
+                        id.clone(),
+                        format!("Playback engine unavailable: {reason} (retrying)"),
+                    );
                 }
             }
             return errors;
         }
 
+        // 4. Verify desktop host (fast IsWindow every tick; deep Progman check every 2s or on layout change).
+        let monitors_changed = monitors != self.last_monitors.as_slice();
+        let deep_check = monitors_changed || self.last_host_check.elapsed() >= HOST_VERIFY_INTERVAL;
         let host_ok = match self.host {
             Some(host) => unsafe {
-                IsWindow(Some(host.parent)).as_bool()
-                    && IsWindow(Some(host.def_view)).as_bool()
-                    && GetParent(host.def_view).ok() == Some(host.def_view_parent)
-                    && FindWindowW(w!("Progman"), None).ok() == Some(host.progman)
+                let alive = IsWindow(Some(host.parent)).as_bool()
+                    && IsWindow(Some(host.def_view)).as_bool();
+                if !alive {
+                    false
+                } else if deep_check {
+                    self.last_host_check = Instant::now();
+                    GetParent(host.def_view).ok() == Some(host.def_view_parent)
+                        && FindWindowW(w!("Progman"), None).ok() == Some(host.progman)
+                } else {
+                    true
+                }
             },
             None => false,
         };
+
+        let mut host_changed = false;
         if !host_ok {
             if self.host.take().is_some() {
                 self.renderers.clear();
@@ -463,6 +502,8 @@ impl EnginePlatform for Platform {
                 self.host = self.find_host();
                 if self.host.is_some() {
                     self.host_retry.reset();
+                    self.last_host_check = Instant::now();
+                    host_changed = true;
                 } else {
                     self.host_retry.failed(Instant::now());
                 }
@@ -493,9 +534,12 @@ impl EnginePlatform for Platform {
         self.failures.retain(|id, failure| {
             monitors.iter().any(|monitor| &monitor.id == id)
                 && assignments.get(id).is_some_and(|assignment| {
-                    assignment.video_path.as_deref() == Some(failure.path.as_str()) && assignment.fit == failure.fit
+                    assignment.video_path.as_deref() == Some(failure.path.as_str())
+                        && assignment.fit == failure.fit
                 })
         });
+
+        let check_placement = monitors_changed || host_changed;
 
         for monitor in monitors {
             // A fullscreen app holds only the display it covers.
@@ -508,12 +552,15 @@ impl EnginePlatform for Platform {
             };
 
             let rebuild = match self.renderers.get(&monitor.id) {
-                Some(renderer) => renderer.path != path || renderer.fit != assignment.fit
-                    || unsafe {
-                        !IsWindow(Some(renderer.clip)).as_bool()
-                        || !IsWindow(Some(renderer.video)).as_bool()
-                        || GetParent(renderer.clip).ok() != Some(host.parent)
-                    },
+                Some(renderer) => {
+                    renderer.path != path
+                        || renderer.fit != assignment.fit
+                        || unsafe {
+                            !IsWindow(Some(renderer.clip)).as_bool()
+                                || !IsWindow(Some(renderer.video)).as_bool()
+                                || GetParent(renderer.clip).ok() != Some(host.parent)
+                        }
+                }
                 None => true,
             };
             if rebuild {
@@ -560,41 +607,42 @@ impl EnginePlatform for Platform {
                 }
             }
 
-            // Compare in parent coordinates: adding a display can move the
-            // desktop's origin while this monitor's screen rect stays the same.
-            match unsafe { monitor_placement(host, monitor) } {
-                Ok(rect) if renderer.rect != rect => {
-                    let (x, y, width, height) = rect;
-                    let moved = unsafe {
-                        SetWindowPos(
-                            renderer.clip,
-                            host.insert_after,
-                            x,
-                            y,
-                            width,
-                            height,
-                            SWP_NOACTIVATE,
-                        )
-                    };
-                    if let Err(err) = moved {
-                        errors.insert(
-                            monitor.id.clone(),
-                            format!("Couldn't fit the wallpaper to this display: {err}"),
-                        );
+            // Recompute parent coordinates only when monitors or host actually changed.
+            if check_placement && !rebuild {
+                match unsafe { monitor_placement(host, monitor) } {
+                    Ok(rect) if renderer.rect != rect => {
+                        let (x, y, width, height) = rect;
+                        let moved = unsafe {
+                            SetWindowPos(
+                                renderer.clip,
+                                host.insert_after,
+                                x,
+                                y,
+                                width,
+                                height,
+                                SWP_NOACTIVATE,
+                            )
+                        };
+                        if let Err(err) = moved {
+                            errors.insert(
+                                monitor.id.clone(),
+                                format!("Couldn't fit the wallpaper to this display: {err}"),
+                            );
+                            continue;
+                        }
+                        renderer.rect = rect;
+                        renderer.layout = None;
+                    }
+                    Ok(_) => {}
+                    Err(message) => {
+                        errors.insert(monitor.id.clone(), message);
                         continue;
                     }
-                    renderer.rect = rect;
-                    renderer.layout = None;
-                }
-                Ok(_) => {}
-                Err(message) => {
-                    errors.insert(monitor.id.clone(), message);
-                    continue;
                 }
             }
 
             if renderer.layout.is_none() {
-                unsafe { size_video_to_monitor(renderer, monitor, assignment.fit) };
+                unsafe { size_video_to_monitor(renderer, assignment.fit) };
             }
 
             // A decoder can report a delayed error after construction (for example
@@ -608,6 +656,10 @@ impl EnginePlatform for Platform {
             } else if healthy {
                 self.failures.remove(&monitor.id);
             }
+        }
+
+        if monitors_changed {
+            self.last_monitors = monitors.to_vec();
         }
 
         errors
@@ -625,13 +677,8 @@ impl EnginePlatform for Platform {
     }
 
     fn shutdown(&mut self) {
-        self.renderers.clear();
-        self.failures.clear();
-        self.host = None;
-        // Release Media Foundation objects before shutting the platform down.
-        self.factory = None;
-        self.manager = None;
-        self.device = None;
+        self.release_video_engine();
+        self.last_monitors.clear();
         unsafe {
             if let Some(instance) = self.instance.take() {
                 if self.class_registered {
@@ -641,17 +688,12 @@ impl EnginePlatform for Platform {
             if let Some(brush) = self.brush.take() {
                 let _ = DeleteObject(HGDIOBJ(brush.0));
             }
-            if self.mf_started {
-                let _ = MFShutdown();
-            }
             if self.com_initialized {
                 CoUninitialize();
             }
         }
         self.class_registered = false;
-        self.mf_started = false;
         self.com_initialized = false;
-        self.started = false;
     }
 }
 
@@ -662,6 +704,40 @@ impl Drop for Platform {
 }
 
 impl Platform {
+    fn ensure_com(&mut self) -> Result<(), String> {
+        if self.com_initialized {
+            return Ok(());
+        }
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED)
+                .ok()
+                .map_err(|err| format!("Couldn't initialize COM: {err}"))?;
+        }
+        self.com_initialized = true;
+        Ok(())
+    }
+
+    /// Tear down D3D11, Media Foundation, and desktop renderers when no monitor
+    /// needs video playback (or after a GPU device reset).
+    fn release_video_engine(&mut self) {
+        self.renderers.clear();
+        self.failures.clear();
+        self.host = None;
+        self.host_retry.reset();
+        self.factory = None;
+        self.manager = None;
+        self.device = None;
+        if self.mf_started {
+            unsafe {
+                let _ = MFShutdown();
+            }
+            self.mf_started = false;
+        }
+        self.started = false;
+        self.init_error = None;
+        self.init_retry.reset();
+    }
+
     fn retry_initialize(&mut self) {
         if self.started || !self.init_retry.ready(Instant::now()) {
             return;
@@ -692,11 +768,7 @@ impl Platform {
                 let instance = self.instance.ok_or("The program module is unavailable.")?;
                 self.register_class(instance)?;
             }
-            if !self.com_initialized {
-                CoInitializeEx(None, COINIT_MULTITHREADED).ok()
-                    .map_err(|err| format!("Couldn't initialize COM: {err}"))?;
-                self.com_initialized = true;
-            }
+            self.ensure_com()?;
             if !self.mf_started {
                 MFStartup(MF_VERSION, MFSTARTUP_FULL)
                     .map_err(|err| format!("Couldn't start Media Foundation: {err}"))?;
@@ -742,10 +814,10 @@ impl Platform {
             hIconSm: HICON(std::ptr::null_mut()),
         };
         if unsafe { RegisterClassExW(&class) } == 0 {
-            // A second engine instance in the same process would collide here,
-            // but Cattos Paper only ever starts one.
             let err = windows::core::Error::from_win32();
-            unsafe { let _ = DeleteObject(HGDIOBJ(brush.0)); }
+            unsafe {
+                let _ = DeleteObject(HGDIOBJ(brush.0));
+            }
             return Err(format!("RegisterClassExW failed: {err}"));
         }
         self.brush = Some(brush);
@@ -788,21 +860,15 @@ impl Platform {
             };
 
             // Do not attach to a raised desktop before DefView is a Progman child.
-            // Explorer can expose these windows in stages during login.
             let def_view_parent = GetParent(def_view).ok()?;
             if raised && def_view_parent != progman {
                 return None;
             }
             let (parent, insert_after) = if raised {
-                // Raised desktop (Windows 11): a layered child of Progman,
-                // z-ordered directly below SHELLDLL_DefView.
                 (progman, Some(def_view))
             } else {
-                // Classic desktop: the top-level WorkerW behind the icons.
                 match FindWindowExW(None, Some(host_top), w!("WorkerW"), None) {
                     Ok(worker_w) => (worker_w, None),
-                    // No separate wallpaper WorkerW: stay under DefView instead
-                    // of covering the desktop icons.
                     Err(_) => (host_top, Some(def_view)),
                 }
             };
@@ -844,9 +910,6 @@ impl Platform {
                 ex_style |= WS_EX_LAYERED;
             }
 
-            // `clip` pins one child window to the monitor rect. The video window
-            // lives inside it, so "cover" can overflow and be cropped at the
-            // monitor edges without spilling onto a neighbouring display.
             let clip = CreateWindowExW(
                 ex_style,
                 CLASS_NAME,
@@ -864,9 +927,6 @@ impl Platform {
             .map_err(|err| format!("Couldn't create the wallpaper surface: {err}"))?;
 
             let created = (|| -> Result<Renderer, String> {
-                // The raised desktop needs an alpha-255 layered surface so the
-                // DXGI video presents through Progman without perf penalties.
-                // Layering must be in place before the window becomes a child.
                 if host.raised {
                     SetLayeredWindowAttributes(clip, COLORREF(0), 255, LWA_ALPHA).map_err(
                         |err| format!("Couldn't make the wallpaper surface transparent: {err}"),
@@ -1007,11 +1067,9 @@ unsafe fn attach_to_desktop(clip: HWND, host: DesktopHost) -> Result<(), String>
         SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     };
 
-    // Become a child first: GetParent reports the owner, not the parent, of a popup.
     let style = GetWindowLongPtrW(clip, GWL_STYLE) as u32;
     let child_style = (style & !WS_POPUP.0) | (WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS).0;
     SetWindowLongPtrW(clip, GWL_STYLE, child_style as isize);
-    // SetParent returns NULL on success when the old parent was the desktop.
     let _ = SetParent(clip, Some(host.parent));
     if GetParent(clip).ok() != Some(host.parent) {
         return Err("Couldn't attach the wallpaper to the desktop.".to_string());
@@ -1030,7 +1088,7 @@ unsafe fn attach_to_desktop(clip: HWND, host: DesktopHost) -> Result<(), String>
 
 /// Size the video surface so its aspect ratio matches the source. `contain`
 /// letterboxes inside the clip window; `cover` overflows it and is cropped.
-unsafe fn size_video_to_monitor(renderer: &mut Renderer, monitor: &Monitor, fit: FitMode) {
+unsafe fn size_video_to_monitor(renderer: &mut Renderer, fit: FitMode) {
     let mut video_width = 0u32;
     let mut video_height = 0u32;
     if renderer
@@ -1040,10 +1098,10 @@ unsafe fn size_video_to_monitor(renderer: &mut Renderer, monitor: &Monitor, fit:
         && video_width > 0
         && video_height > 0
     {
-        let clip_width = monitor.width.max(1) as f64;
-        let clip_height = monitor.height.max(1) as f64;
-        let scale_x = clip_width / video_width as f64;
-        let scale_y = clip_height / video_height as f64;
+        let clip_w = renderer.rect.2.max(1);
+        let clip_h = renderer.rect.3.max(1);
+        let scale_x = clip_w as f64 / video_width as f64;
+        let scale_y = clip_h as f64 / video_height as f64;
         let scale = if fit == FitMode::Cover {
             scale_x.max(scale_y)
         } else {
@@ -1051,8 +1109,8 @@ unsafe fn size_video_to_monitor(renderer: &mut Renderer, monitor: &Monitor, fit:
         };
         let width = ((video_width as f64 * scale).round() as i32).max(1);
         let height = ((video_height as f64 * scale).round() as i32).max(1);
-        let x = (monitor.width - width) / 2;
-        let y = (monitor.height - height) / 2;
+        let x = (clip_w - width) / 2;
+        let y = (clip_h - height) / 2;
         let _ = MoveWindow(renderer.video, x, y, width, height, true);
         renderer.layout = Some((video_width, video_height));
     }

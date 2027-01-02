@@ -283,6 +283,7 @@ describe("Cattos Paper settings UI (mock backend)", () => {
       clearVideo: async () => base,
       setFit: async () => base,
       setPaused: async () => base,
+      setPetMode: async () => base,
       setStartupEnabled: async () => base,
       detectDisplays,
     };
@@ -310,5 +311,22 @@ describe("Cattos Paper settings UI (mock backend)", () => {
 
     expect(await screen.findByRole("button", { name: "Resume playback" })).toBeInTheDocument();
     expect(within(engineRegion()).getByText("Paused")).toBeInTheDocument();
+  });
+
+  it("switches desktop pet mode between Off, Cat, and Dog", async () => {
+    const { backend, user } = await renderApp();
+    expect(screen.getByRole("radio", { name: "Off" })).toBeChecked();
+
+    await user.click(screen.getByRole("radio", { name: "Cat" }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Cat" })).toBeChecked());
+    expect((await backend.getSnapshot()).petMode).toBe("cat");
+
+    await user.click(screen.getByRole("radio", { name: "Dog" }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Dog" })).toBeChecked());
+    expect((await backend.getSnapshot()).petMode).toBe("dog");
+
+    await user.click(screen.getByRole("radio", { name: "Off" }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Off" })).toBeChecked());
+    expect((await backend.getSnapshot()).petMode).toBe("off");
   });
 });

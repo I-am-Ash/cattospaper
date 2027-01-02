@@ -11,7 +11,7 @@ mod tray;
 
 use commands::{
     assign_video, clear_video, detect_displays, get_snapshot, set_fit, set_paused,
-    set_startup_enabled, AppState,
+    set_pet_mode, set_startup_enabled, AppState,
 };
 use engine::{EngineHandle, Shared};
 use std::sync::Arc;
@@ -34,12 +34,13 @@ pub fn run() {
             clear_video,
             set_fit,
             set_paused,
+            set_pet_mode,
             set_startup_enabled
         ])
         .setup(move |app| {
             let saved = settings::load(app.handle());
             settings::begin_startup_log(app.handle(), background, saved.assignments.len());
-            let shared = Arc::new(Shared::new(saved.assignments));
+            let shared = Arc::new(Shared::new(saved.assignments, saved.pet_mode));
             let startup_enabled = startup::is_enabled().unwrap_or_else(|err| {
                 settings::append_startup_log(app.handle(), &format!("Startup registration check failed: {err}"));
                 false
@@ -47,10 +48,10 @@ pub fn run() {
             shared.set_startup_enabled(startup_enabled);
             shared.attach(app.handle().clone());
             let handle = EngineHandle::start(shared.clone());
+            #[cfg(target_os = "windows")]
+            cat::start(shared.clone());
             app.manage(AppState::new(shared, handle));
             tray::ensure_tray(app.handle());
-            #[cfg(target_os = "windows")]
-            cat::start();
             if !background {
                 tray::show_settings(app.handle());
             }

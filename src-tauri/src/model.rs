@@ -10,6 +10,15 @@ pub enum FitMode {
     Contain,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PetMode {
+    #[default]
+    Off,
+    Cat,
+    Dog,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Monitor {
@@ -46,6 +55,7 @@ pub struct Snapshot {
     pub assignments: HashMap<String, Assignment>,
     pub paused: bool,
     pub startup_enabled: bool,
+    pub pet_mode: PetMode,
     pub engine: EngineStatus,
     pub version: String,
 }

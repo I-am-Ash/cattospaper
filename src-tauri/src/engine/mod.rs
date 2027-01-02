@@ -1,4 +1,4 @@
-use crate::model::{Assignment, EngineStatus, FitMode, Monitor, Snapshot, VERSION};
+use crate::model::{Assignment, EngineStatus, FitMode, Monitor, PetMode, Snapshot, VERSION};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{self, SyncSender};
@@ -17,8 +17,8 @@ mod stub;
 #[cfg(not(target_os = "windows"))]
 use stub::Platform;
 
-const TICK: Duration = Duration::from_millis(120);
-const MONITOR_REFRESH: Duration = Duration::from_millis(750);
+const TICK: Duration = Duration::from_millis(250);
+const MONITOR_REFRESH: Duration = Duration::from_millis(2000);
 const MEMORY_REFRESH: Duration = Duration::from_millis(1000);
 /// Retry temporary startup/device failures without hammering Explorer or a decoder.
 #[cfg(any(target_os = "windows", test))]
@@ -61,7 +61,7 @@ trait EnginePlatform {
     fn running(&self) -> bool;
     fn monitors(&mut self) -> Vec<Monitor>;
     /// Id of the display covered by a fullscreen foreground app, if any.
-    fn fullscreen(&self) -> Option<String>;
+    fn fullscreen(&self, monitors: &[Monitor]) -> Option<String>;
     /// Reconcile live renderers with the desired state and return per-monitor errors.
     fn apply(
         &mut self,
@@ -87,6 +87,7 @@ struct Inner {
     assignments: HashMap<String, Assignment>,
     paused: bool,
     startup_enabled: bool,
+    pet_mode: PetMode,
     engine: EngineStatus,
     shutdown: bool,
     last_emitted: Option<Snapshot>,
@@ -109,13 +110,14 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(assignments: HashMap<String, Assignment>) -> Self {
+    pub fn new(assignments: HashMap<String, Assignment>, pet_mode: PetMode) -> Self {
         Self {
             inner: Mutex::new(Inner {
                 monitors: Vec::new(),
                 assignments,
                 paused: false,
                 startup_enabled: false,
+                pet_mode,
                 engine: EngineStatus {
                     running: false,
                     auto_paused_display: None,
@@ -152,6 +154,7 @@ impl Shared {
             assignments,
             paused: inner.paused,
             startup_enabled: inner.startup_enabled,
+            pet_mode: inner.pet_mode,
             engine: inner.engine.clone(),
             version: VERSION.to_string(),
         }
@@ -184,6 +187,26 @@ impl Shared {
             .filter(|(_, a)| a.video_path.is_some())
             .map(|(id, a)| (id.clone(), a.clone()))
             .collect()
+    }
+
+    pub fn pet_mode(&self) -> PetMode {
+        self.lock().pet_mode
+    }
+
+    pub fn set_pet_mode(&self, mode: PetMode) -> Snapshot {
+        self.lock().pet_mode = mode;
+        self.commit();
+        self.snapshot()
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn is_fullscreen_active(&self) -> bool {
+        self.lock().engine.auto_paused_display.is_some()
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn is_shutdown(&self) -> bool {
+        self.lock().shutdown
     }
 
     fn ensure_monitor(inner: &Inner, monitor_id: &str) -> Result<(), String> {
@@ -410,7 +433,7 @@ fn engine_main(shared: Arc<Shared>, ready: SyncSender<()>) {
             since_monitors = Instant::now();
         }
 
-        let covered = platform.fullscreen();
+        let covered = platform.fullscreen(&monitors);
         let playing = !poll.paused;
         let active: HashMap<String, Assignment> = monitors
             .iter()
@@ -526,7 +549,7 @@ mod tests {
 
     #[test]
     fn commands_keep_assignments_consistent() {
-        let shared = Shared::new(HashMap::new());
+        let shared = Shared::new(HashMap::new(), PetMode::Off);
         shared.publish(
             vec![MockMonitor::monitor("display1")],
             true,
@@ -551,12 +574,14 @@ mod tests {
         let snapshot = shared.set_fit("display1", FitMode::Contain).expect("fit");
         assert_eq!(snapshot.assignments["display1"].fit, FitMode::Contain);
 
-        // Pausing is user state and survives assignment edits.
+        // Pausing and pet mode are user state and survive assignment edits.
         shared.set_paused(true);
+        assert_eq!(shared.set_pet_mode(PetMode::Cat).pet_mode, PetMode::Cat);
         assert!(shared.set_startup_enabled(true).startup_enabled);
         let snapshot = shared.clear_video("display1").expect("clear");
         assert!(snapshot.assignments.is_empty());
         assert!(snapshot.paused);
+        assert_eq!(snapshot.pet_mode, PetMode::Cat);
         assert!(snapshot.startup_enabled);
 
         let _ = std::fs::remove_file(path);

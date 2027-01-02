@@ -1,6 +1,9 @@
-//! A tiny pixel cat above the taskbar: one click-through window, no WebView2.
+//! A tiny pixel cat/dog above the taskbar: one click-through window, no WebView2.
+//! Lazily created only when enabled and destroyed immediately when a game runs.
 use crate::dog;
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::engine::Shared;
+use crate::model::PetMode;
+use std::sync::Arc;
 use std::time::Duration;
 use windows::core::w;
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
@@ -11,9 +14,6 @@ use windows::Win32::UI::Shell::{
     SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
-
-pub static SHOW: AtomicBool = AtomicBool::new(true);
-pub static DOG: AtomicBool = AtomicBool::new(false);
 
 const W: usize = 16;
 const H: usize = 12;
@@ -36,19 +36,19 @@ const SLEEP: [&str; H] = [
     "...###########..", "..############..", "..#..#########..", "...###########..",
 ];
 
-pub fn start() {
-    std::thread::spawn(|| {
-        if let Err(err) = unsafe { run() } {
-            eprintln!("Cattos Paper: the cat couldn't start: {err}");
+pub fn start(shared: Arc<Shared>) {
+    std::thread::spawn(move || {
+        if let Err(err) = unsafe { run(shared) } {
+            eprintln!("Cattos Paper: the pet couldn't start: {err}");
         }
     });
 }
 
-unsafe fn run() -> windows::core::Result<()> {
-    let window = CreateWindowExW(
+unsafe fn create_pet_window() -> windows::core::Result<HWND> {
+    CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         w!("STATIC"),
-        w!("Cattos Paper cat"),
+        w!("Cattos Paper pet"),
         WS_POPUP,
         0,
         0,
@@ -58,26 +58,55 @@ unsafe fn run() -> windows::core::Result<()> {
         None,
         None,
         None,
-    )?;
+    )
+}
 
+unsafe fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
+    let mut window: Option<HWND> = None;
     let (mut tick, mut offset, mut left) = (0u32, 0i32, true);
     let mut drawn = None;
     let mut message = MSG::default();
+
     loop {
-        while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
-            DispatchMessageW(&message);
+        if shared.is_shutdown() {
+            if let Some(hwnd) = window.take() {
+                let _ = DestroyWindow(hwnd);
+            }
+            return Ok(());
         }
+
+        if window.is_some() {
+            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&message);
+            }
+        }
+
+        let mode = shared.pet_mode();
+        let game_or_fullscreen = shared.is_fullscreen_active()
+            || SHQueryUserNotificationState().is_ok_and(|state| {
+                [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state)
+            });
+
+        if mode == PetMode::Off || game_or_fullscreen {
+            if let Some(hwnd) = window.take() {
+                let _ = DestroyWindow(hwnd);
+                drawn = None;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+            continue;
+        }
+
         std::thread::sleep(Duration::from_millis(250));
         tick = tick.wrapping_add(1);
 
-        let busy = SHQueryUserNotificationState().is_ok_and(|state| {
-            [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state)
-        });
-        if busy || !SHOW.load(Ordering::Relaxed) {
-            let _ = ShowWindow(window, SW_HIDE);
-            drawn = None;
-            continue;
-        }
+        let hwnd = match window {
+            Some(hwnd) => hwnd,
+            None => {
+                let created = create_pet_window()?;
+                window = Some(created);
+                created
+            }
+        };
 
         let mut input = LASTINPUTINFO {
             cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
@@ -86,22 +115,28 @@ unsafe fn run() -> windows::core::Result<()> {
         let idle = GetLastInputInfo(&mut input).as_bool()
             && GetTickCount().wrapping_sub(input.dwTime) > 60_000;
 
-        // Every 30 s the cat strolls for 8 s, turning round at the ends.
+        // Every 30 s the pet strolls for 8 s, turning round at the ends.
         let walking = !idle && tick % 120 < 32;
-        let sprite = if DOG.load(Ordering::Relaxed) {
-            if idle {
-                &dog::SLEEP
-            } else if tick % 2 == 0 {
-                &dog::WAG
-            } else {
-                &dog::SIT
+        let sprite = match mode {
+            PetMode::Dog => {
+                if idle {
+                    &dog::SLEEP
+                } else if tick % 2 == 0 {
+                    &dog::WAG
+                } else {
+                    &dog::SIT
+                }
             }
-        } else if idle {
-            &SLEEP
-        } else if walking && tick % 2 == 0 {
-            &STEP
-        } else {
-            &SIT
+            PetMode::Cat => {
+                if idle {
+                    &SLEEP
+                } else if walking && tick % 2 == 0 {
+                    &STEP
+                } else {
+                    &SIT
+                }
+            }
+            PetMode::Off => continue,
         };
         if walking {
             offset += if left { 6 } else { -6 };
@@ -128,8 +163,8 @@ unsafe fn run() -> windows::core::Result<()> {
         // Redraw only when something visibly changed.
         let frame = (sprite.as_ptr(), at.x, at.y, left, blink);
         if drawn != Some(frame) {
-            draw(window, sprite, at, left, blink)?;
-            let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+            draw(hwnd, sprite, at, left, blink)?;
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             drawn = Some(frame);
         }
     }

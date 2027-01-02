@@ -3,7 +3,7 @@ import type { Backend } from "./lib/backend";
 import { defaultSelection } from "./lib/backend";
 import { createBackend } from "./lib/createBackend";
 import { errorMessage } from "./lib/format";
-import type { FitMode, Snapshot } from "./types";
+import type { FitMode, PetMode, Snapshot } from "./types";
 import { DisplayMap } from "./components/DisplayMap";
 import { MonitorInspector } from "./components/MonitorInspector";
 import { Sidebar } from "./components/Sidebar";
@@ -189,6 +189,7 @@ export default function App({ backend: providedBackend }: AppProps) {
         busy={busy}
         onTogglePaused={togglePaused}
         onToggleStartup={() => void runAction(() => backend.setStartupEnabled(!snapshot.startupEnabled))}
+        onSetPetMode={(mode: PetMode) => void runAction(() => backend.setPetMode(mode))}
       />
 
       <main className="main">
