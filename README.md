@@ -16,17 +16,17 @@ Cattos Paper is an open-source live wallpaper app for Windows, built to stay sma
 
 ## Start with Windows
 
-Open Cattos Paper once, assign your wallpapers, then turn on **Start with Windows**
-in the Engine card. The current Windows user registers the installed executable
-to launch in the background when the desktop session starts. No account, server,
-administrator privileges or internet connection is required. Windows may delay
-startup apps until the desktop is ready.
+The Windows installer registers Cattos Paper for the current user to launch in
+the background when the desktop session starts. You can turn it off anytime
+with **Start with Windows** in the Engine card or in **Task Manager → Startup
+apps**. No account, server, administrator privileges or internet connection is
+required. Windows may delay startup apps until the desktop is ready.
 
 - An automatic launch starts the native engine and tray without creating a WebView2 settings window.
 - Saved per-display assignments are restored independently of the settings window. Temporary desktop and graphics failures are retried with a capped cooldown.
 - A normal launch or tray click opens Settings. The existing single-instance guard prevents duplicate engines.
-- Uncheck the setting to remove the app's startup entry. If Windows Startup Apps or Task Manager has disabled Cattos Paper, re-enable it there as well. Uninstall removes the registration; re-enable after a reinstall if necessary.
-- The checkbox is opt-in and reflects the app's current registry registration, not Windows' separate Startup Apps approval policy. If you run the app from a different location, re-enable the checkbox to register that installed copy.
+- Uncheck the setting to remove the app's startup entry, or check it again to re-register the installed copy. If Windows Startup Apps or Task Manager has disabled Cattos Paper, re-enable it there as well. Uninstall removes the registration.
+- The checkbox reflects the app's current registry registration, not Windows' separate Startup Apps approval policy. If you run the app from a different location, re-enable the checkbox to register that copy.
 - For troubleshooting, a small local log is written to `%APPDATA%\app.cattospaper.desktop\startup.log` each time the process starts. Nothing is uploaded.
 
 ## Preview the UI on Linux or macOS

@@ -1,4 +1,4 @@
-//! Per-user, opt-in startup registration. No administrator access or script is needed.
+//! Per-user startup registration. Enabled on install and toggleable in Settings; no admin access or script is needed.
 use std::ffi::OsStr;
 
 const BACKGROUND_ARG: &str = "--autostart";
