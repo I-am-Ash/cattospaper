@@ -20,6 +20,37 @@ use stub::Platform;
 const TICK: Duration = Duration::from_millis(120);
 const MONITOR_REFRESH: Duration = Duration::from_millis(750);
 const MEMORY_REFRESH: Duration = Duration::from_millis(1000);
+/// Retry temporary startup/device failures without hammering Explorer or a decoder.
+#[cfg(any(target_os = "windows", test))]
+#[derive(Clone, Debug)]
+struct RetryBackoff {
+    next: Option<Instant>,
+    delay: Duration,
+}
+
+#[cfg(any(target_os = "windows", test))]
+impl Default for RetryBackoff {
+    fn default() -> Self {
+        Self { next: None, delay: Duration::from_secs(1) }
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+impl RetryBackoff {
+    fn ready(&self, now: Instant) -> bool {
+        self.next.map_or(true, |next| now >= next)
+    }
+
+    fn failed(&mut self, now: Instant) {
+        self.next = Some(now + self.delay);
+        self.delay = (self.delay * 2).min(Duration::from_secs(30));
+    }
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
 const VIDEO_EXTENSIONS: [&str; 7] = ["mp4", "m4v", "mov", "wmv", "avi", "mkv", "webm"];
 
 /// Platform-specific renderer. One instance lives on the engine thread.
@@ -53,6 +84,7 @@ struct Inner {
     monitors: Vec<Monitor>,
     assignments: HashMap<String, Assignment>,
     paused: bool,
+    startup_enabled: bool,
     engine: EngineStatus,
     shutdown: bool,
     last_emitted: Option<Snapshot>,
@@ -81,6 +113,7 @@ impl Shared {
                 monitors: Vec::new(),
                 assignments,
                 paused: false,
+                startup_enabled: false,
                 engine: EngineStatus {
                     running: false,
                     auto_paused_display: None,
@@ -116,6 +149,7 @@ impl Shared {
             monitors: inner.monitors.clone(),
             assignments,
             paused: inner.paused,
+            startup_enabled: inner.startup_enabled,
             engine: inner.engine.clone(),
             version: VERSION.to_string(),
         }
@@ -208,6 +242,12 @@ impl Shared {
 
     pub fn set_paused(&self, paused: bool) -> Snapshot {
         self.lock().paused = paused;
+        self.commit();
+        self.snapshot()
+    }
+
+    pub fn set_startup_enabled(&self, enabled: bool) -> Snapshot {
+        self.lock().startup_enabled = enabled;
         self.commit();
         self.snapshot()
     }
@@ -349,6 +389,8 @@ fn engine_main(shared: Arc<Shared>, ready: SyncSender<()>) {
     let mut since_monitors = Instant::now() - MONITOR_REFRESH;
     let mut since_memory = Instant::now() - MEMORY_REFRESH;
     let mut memory_mb: Option<f64> = None;
+    let mut last_diagnostic = None;
+    let launch_time = Instant::now();
 
     loop {
         let poll = shared.poll();
@@ -382,6 +424,23 @@ fn engine_main(shared: Arc<Shared>, ready: SyncSender<()>) {
         if since_memory.elapsed() >= MEMORY_REFRESH {
             memory_mb = process_memory_mb();
             since_memory = Instant::now();
+        }
+
+        // Log only meaningful transitions, not every engine tick. Keep wallpaper paths
+        // and monitor identifiers out of the diagnostic summary.
+        let mut messages: Vec<String> = errors.values().cloned().collect();
+        messages.sort();
+        messages.dedup();
+        let diagnostic = (platform.running(), monitors.len(), active.len(), poll.assignments.len(), messages);
+        if last_diagnostic.as_ref() != Some(&diagnostic) {
+            if let Some(app) = shared.app.get() {
+                crate::settings::append_startup_log(app, &format!(
+                    "[{}s] Engine ready: {}; displays: {}; connected assignments: {}/{}; errors: {:?}",
+                    launch_time.elapsed().as_secs(), diagnostic.0, diagnostic.1,
+                    diagnostic.2, diagnostic.3, diagnostic.4
+                ));
+            }
+            last_diagnostic = Some(diagnostic);
         }
 
         shared.publish(
@@ -428,6 +487,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn transient_failures_back_off_and_recover() {
+        let start = Instant::now();
+        let mut retry = RetryBackoff::default();
+        assert!(retry.ready(start));
+        retry.failed(start);
+        assert!(!retry.ready(start + Duration::from_millis(999)));
+        assert!(retry.ready(start + Duration::from_secs(1)));
+        let second = start + Duration::from_secs(1);
+        retry.failed(second);
+        assert!(!retry.ready(second + Duration::from_secs(1)));
+        assert!(retry.ready(second + Duration::from_secs(2)));
+        for _ in 0..16 {
+            retry.failed(second);
+        }
+        assert!(!retry.ready(second + Duration::from_secs(29)));
+        assert!(retry.ready(second + Duration::from_secs(30)));
+        retry.reset();
+        assert!(retry.ready(second));
+    }
+
+    #[test]
     fn supported_video_extensions_are_case_insensitive() {
         assert!(is_supported_video("C:\\clips\\Loop.MP4"));
         assert!(is_supported_video("/home/me/loop.webm"));
@@ -471,9 +551,11 @@ mod tests {
 
         // Pausing is user state and survives assignment edits.
         shared.set_paused(true);
+        assert!(shared.set_startup_enabled(true).startup_enabled);
         let snapshot = shared.clear_video("display1").expect("clear");
         assert!(snapshot.assignments.is_empty());
         assert!(snapshot.paused);
+        assert!(snapshot.startup_enabled);
 
         let _ = std::fs::remove_file(path);
     }

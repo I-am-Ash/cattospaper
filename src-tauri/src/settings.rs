@@ -53,3 +53,27 @@ pub fn save(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let json = serde_json::to_string_pretty(settings).map_err(|err| err.to_string())?;
     fs::write(&path, json).map_err(|err| err.to_string())
 }
+
+/// Keep a small local log from the most recent process launch. No telemetry.
+fn startup_log_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|dir| dir.join("startup.log"))
+}
+
+pub fn begin_startup_log(app: &AppHandle, background: bool, count: usize) {
+    let Some(path) = startup_log_path(app) else { return; };
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let mode = if background { "Windows login (background)" } else { "Manual launch" };
+    let _ = fs::write(path, format!("{mode}; saved wallpapers: {count}\n"));
+}
+
+pub fn append_startup_log(app: &AppHandle, message: &str) {
+    use std::io::Write;
+    let Some(path) = startup_log_path(app) else { return; };
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        if file.metadata().map(|meta| meta.len()).unwrap_or(65536) < 65536 {
+            let _ = writeln!(file, "{message}");
+        }
+    }
+}

@@ -25,6 +25,7 @@ tauri-plugin-single-instance = "2"
 [target.'cfg(target_os = "windows")'.dependencies]
 # #[implement] expands to paths rooted at `::windows_core`.
 windows-core = "0.61.2"
+winreg = "0.56"
 windows = { version = "0.61.3", features = [
   "Win32_Foundation",
   "Win32_Graphics_Direct3D",

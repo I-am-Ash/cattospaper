@@ -45,6 +45,7 @@ pub struct Snapshot {
     pub monitors: Vec<Monitor>,
     pub assignments: HashMap<String, Assignment>,
     pub paused: bool,
+    pub startup_enabled: bool,
     pub engine: EngineStatus,
     pub version: String,
 }

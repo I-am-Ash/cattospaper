@@ -46,6 +46,7 @@ export class MockBackend implements Backend {
   };
 
   private paused = false;
+  private startupEnabled = false;
   private listeners = new Set<(snapshot: Snapshot) => void>();
   private previewUrls = new Map<string, string>();
   private pendingPick: { name: string; url: string } | null = null;
@@ -139,6 +140,11 @@ export class MockBackend implements Backend {
     return this.commit();
   }
 
+  async setStartupEnabled(enabled: boolean): Promise<Snapshot> {
+    this.startupEnabled = enabled;
+    return this.commit();
+  }
+
   async setPaused(paused: boolean): Promise<Snapshot> {
     this.paused = paused;
     return this.commit();
@@ -206,6 +212,7 @@ export class MockBackend implements Backend {
         Object.entries(this.assignments).map(([id, value]) => [id, { ...value }]),
       ),
       paused: this.paused,
+      startupEnabled: this.startupEnabled,
       engine: {
         running: true,
         autoPausedDisplay: null,

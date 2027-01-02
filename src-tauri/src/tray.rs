@@ -1,9 +1,46 @@
 use crate::commands::{quit_app, AppState};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::Duration;
+use tauri::{AppHandle, Manager, WebviewWindowBuilder};
 
-pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+static OPENING_SETTINGS: AtomicBool = AtomicBool::new(false);
+
+/// Explorer's notification area may not be ready when Windows launches us.
+pub fn ensure_tray(app: &AppHandle) {
+    match build_tray(app) {
+        Ok(()) => return,
+        Err(err) => crate::settings::append_startup_log(app, &format!("Tray unavailable: {err}; retrying")),
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut delay = Duration::from_secs(1);
+        loop {
+            std::thread::sleep(delay);
+            let (tx, rx) = mpsc::sync_channel(1);
+            let main_app = app.clone();
+            if app.run_on_main_thread(move || {
+                let result = if main_app.tray_by_id("cattos-paper-tray").is_some() {
+                    Ok(())
+                } else {
+                    build_tray(&main_app)
+                };
+                let _ = tx.send(result.map_err(|err| err.to_string()));
+            }).is_err() {
+                break;
+            }
+            if matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ok(()))) {
+                crate::settings::append_startup_log(&app, "Tray recovered");
+                break;
+            }
+            delay = (delay * 2).min(Duration::from_secs(30));
+        }
+    });
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open-settings", "Open Settings", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, "toggle-pause", "Pause / Resume", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
@@ -58,19 +95,23 @@ pub fn show_settings(app: &AppHandle) {
     }
 
     // Build off this thread: doing it inside an event handler can deadlock WebView2.
+    if OPENING_SETTINGS.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let app = app.clone();
     std::thread::spawn(move || {
-        match WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("index.html".into()))
-            .title("Cattos Paper")
-            .inner_size(1200.0, 780.0)
-            .min_inner_size(1000.0, 680.0)
-            .center()
-            .build()
-        {
+        let result = app.config().app.windows.iter()
+            .find(|config| config.label == "settings")
+            .ok_or_else(|| "Settings window configuration is missing.".to_string())
+            .and_then(|config| WebviewWindowBuilder::from_config(&app, config)
+                .and_then(|builder| builder.build())
+                .map_err(|err| err.to_string()));
+        match result {
             Ok(window) => {
                 let _ = window.set_focus();
             }
-            Err(err) => eprintln!("Cattos Paper: could not open settings: {err}"),
+            Err(err) => crate::settings::append_startup_log(&app, &format!("Settings window failed: {err}")),
         }
+        OPENING_SETTINGS.store(false, Ordering::Release);
     });
 }

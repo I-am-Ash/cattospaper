@@ -188,6 +188,7 @@ export default function App({ backend: providedBackend }: AppProps) {
         mode={backend.mode}
         busy={busy}
         onTogglePaused={togglePaused}
+        onToggleStartup={() => void runAction(() => backend.setStartupEnabled(!snapshot.startupEnabled))}
       />
 
       <main className="main">

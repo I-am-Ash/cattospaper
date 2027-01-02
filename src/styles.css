@@ -313,6 +313,27 @@ button:focus-visible {
   opacity: 0.55;
 }
 
+.startup-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.startup-option input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.startup-option:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .engine-facts {
   display: grid;
   gap: 8px;

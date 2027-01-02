@@ -59,6 +59,10 @@ export class TauriBackend implements Backend {
     return invoke<Snapshot>("set_fit", { monitorId, fit });
   }
 
+  setStartupEnabled(enabled: boolean): Promise<Snapshot> {
+    return invoke<Snapshot>("set_startup_enabled", { enabled });
+  }
+
   setPaused(paused: boolean): Promise<Snapshot> {
     return invoke<Snapshot>("set_paused", { paused });
   }

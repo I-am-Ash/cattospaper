@@ -12,6 +12,7 @@ export interface Backend {
   clearVideo(monitorId: string): Promise<Snapshot>;
   setFit(monitorId: string, fit: FitMode): Promise<Snapshot>;
   setPaused(paused: boolean): Promise<Snapshot>;
+  setStartupEnabled(enabled: boolean): Promise<Snapshot>;
 
   /** Mock-only: a local object URL for the picked file (native paths cannot be loaded by WebView2). */
   previewSrc?(monitorId: string): string | undefined;

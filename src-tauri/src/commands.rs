@@ -1,6 +1,7 @@
 use crate::engine::{EngineHandle, Shared};
 use crate::model::{FitMode, Snapshot};
 use crate::settings::{self, Settings};
+use crate::startup;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State};
 
@@ -87,6 +88,17 @@ pub fn set_fit(
 #[tauri::command]
 pub fn set_paused(state: State<'_, AppState>, paused: bool) -> Snapshot {
     state.shared.set_paused(paused)
+}
+
+#[tauri::command]
+pub fn set_startup_enabled(
+    state: State<'_, AppState>,
+    app: AppHandle,
+    enabled: bool,
+) -> Result<Snapshot, String> {
+    startup::set_enabled(enabled)?;
+    settings::append_startup_log(&app, if enabled { "Startup registered" } else { "Startup removed" });
+    Ok(state.shared.set_startup_enabled(enabled))
 }
 
 /// Tray "Quit": tear the engine down on its own thread, then exit.

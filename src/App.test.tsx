@@ -52,6 +52,28 @@ describe("Cattos Paper settings UI (mock backend)", () => {
     expect(screen.getByText("Preview mode")).toBeInTheDocument();
   });
 
+  it("toggles Windows startup without changing wallpaper assignments", async () => {
+    const { backend, user } = await renderApp();
+    const startup = screen.getByRole("checkbox", { name: "Start with Windows" });
+    expect(startup).not.toBeChecked();
+    const before = await backend.getSnapshot();
+    await user.click(startup);
+    await waitFor(() => expect(startup).toBeChecked());
+    expect((await backend.getSnapshot()).assignments).toEqual(before.assignments);
+    await user.click(startup);
+    await waitFor(() => expect(startup).not.toBeChecked());
+  });
+
+  it("reports startup registration errors without enabling the checkbox", async () => {
+    const backend = new MockBackend();
+    vi.spyOn(backend, "setStartupEnabled").mockRejectedValueOnce(new Error("Registry access denied"));
+    const { user } = await renderApp(backend);
+    const startup = screen.getByRole("checkbox", { name: "Start with Windows" });
+    await user.click(startup);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Registry access denied");
+    expect(startup).not.toBeChecked();
+  });
+
   it("switches the inspector when another display is selected", async () => {
     const { user } = await renderApp();
 
@@ -261,6 +283,7 @@ describe("Cattos Paper settings UI (mock backend)", () => {
       clearVideo: async () => base,
       setFit: async () => base,
       setPaused: async () => base,
+      setStartupEnabled: async () => base,
       detectDisplays,
     };
     const { user } = await renderApp(native);

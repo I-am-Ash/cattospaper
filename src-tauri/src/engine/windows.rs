@@ -1,11 +1,11 @@
 //! Native Windows engine: Media Foundation MediaEngine rendering into
 //! per-monitor child windows attached to the desktop WorkerW/Progman layer.
 
-use super::EnginePlatform;
+use super::{EnginePlatform, RetryBackoff};
 use crate::model::{Assignment, FitMode, Monitor};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::{implement, w, BSTR, Interface, BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     COLORREF, E_FAIL, HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
@@ -37,7 +37,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::UrlCreateFromPathW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW,
-    FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, IsIconic, IsZoomed, WS_CAPTION,
+    FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetParent, IsIconic, IsZoomed, WS_CAPTION,
     IsWindow, IsWindowVisible, LoadCursorW, MoveWindow, PeekMessageW, RegisterClassExW,
     SendMessageTimeoutW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, TranslateMessage,
     UnregisterClassW, HCURSOR, HICON, WNDCLASSEXW, GWL_EXSTYLE, GWL_STYLE, IDC_ARROW, LWA_ALPHA,
@@ -57,13 +57,22 @@ pub struct Platform {
     mf_started: bool,
     started: bool,
     init_error: Option<String>,
+    init_retry: RetryBackoff,
     factory: Option<IMFMediaEngineClassFactory>,
     manager: Option<IMFDXGIDeviceManager>,
     device: Option<ID3D11Device>,
     host: Option<DesktopHost>,
+    host_retry: RetryBackoff,
     renderers: HashMap<String, Renderer>,
-    /// Failed (path, fit) pairs, so a broken file is not retried every tick.
-    failures: HashMap<String, (String, FitMode, String)>,
+    /// Keep a bounded retry rate for temporarily unavailable media or desktop surfaces.
+    failures: HashMap<String, RendererFailure>,
+}
+
+struct RendererFailure {
+    path: String,
+    fit: FitMode,
+    message: String,
+    retry: RetryBackoff,
 }
 
 #[derive(Clone, Copy)]
@@ -71,6 +80,7 @@ struct DesktopHost {
     progman: HWND,
     parent: HWND,
     def_view: HWND,
+    def_view_parent: HWND,
     raised: bool,
     /// Sibling to insert below, or `None` to sit on top of `parent`'s children.
     insert_after: Option<HWND>,
@@ -85,6 +95,7 @@ struct Renderer {
     path: String,
     fit: FitMode,
     playing: bool,
+    created_at: Instant,
     layout: Option<(u32, u32)>,
     /// Placement (parent coordinates) the clip window currently covers.
     rect: (i32, i32, i32, i32),
@@ -252,54 +263,17 @@ impl EnginePlatform for Platform {
             mf_started: false,
             started: false,
             init_error: None,
+            init_retry: RetryBackoff::default(),
             factory: None,
             manager: None,
             device: None,
             host: None,
+            host_retry: RetryBackoff::default(),
             renderers: HashMap::new(),
             failures: HashMap::new(),
         };
 
-        unsafe {
-            match GetModuleHandleW(None) {
-                Ok(module) => {
-                    let instance = HINSTANCE(module.0);
-                    platform.instance = Some(instance);
-                    if let Err(err) = platform.register_class(instance) {
-                        platform.init_error = Some(err);
-                        return platform;
-                    }
-                }
-                Err(err) => {
-                    platform.init_error = Some(format!("Couldn't access this program's module: {err}"));
-                    return platform;
-                }
-            }
-
-            if CoInitializeEx(None, COINIT_MULTITHREADED).ok().is_err() {
-                platform.init_error = Some("Couldn't initialize COM for the wallpaper engine.".into());
-                return platform;
-            }
-            platform.com_initialized = true;
-
-            if let Err(err) = MFStartup(MF_VERSION, MFSTARTUP_FULL) {
-                platform.init_error = Some(format!("Couldn't start Media Foundation: {err}"));
-                return platform;
-            }
-            platform.mf_started = true;
-
-            match init_graphics() {
-                Ok((factory, manager, device)) => {
-                    platform.factory = Some(factory);
-                    platform.manager = Some(manager);
-                    platform.device = Some(device);
-                    platform.started = true;
-                }
-                Err(err) => {
-                    platform.init_error = Some(format!("Couldn't create the hardware video device: {err}"));
-                }
-            }
-        }
+        platform.retry_initialize();
 
         platform
     }
@@ -393,19 +367,6 @@ impl EnginePlatform for Platform {
     ) -> HashMap<String, String> {
         let mut errors = HashMap::new();
 
-        if !self.started {
-            let reason = self
-                .init_error
-                .as_deref()
-                .unwrap_or("unknown error");
-            for (id, assignment) in assignments {
-                if assignment.video_path.is_some() {
-                    errors.insert(id.clone(), format!("Playback engine unavailable: {reason}"));
-                }
-            }
-            return errors;
-        }
-
         let lost = self
             .device
             .as_ref()
@@ -413,26 +374,46 @@ impl EnginePlatform for Platform {
         if lost {
             self.renderers.clear();
             self.failures.clear();
-            if let Ok((factory, manager, device)) = init_graphics() {
-                self.factory = Some(factory);
-                self.manager = Some(manager);
-                self.device = Some(device);
+            self.factory = None;
+            self.manager = None;
+            self.device = None;
+            self.started = false;
+            self.init_retry.reset();
+        }
+        self.retry_initialize();
+        if !self.started {
+            let reason = self.init_error.as_deref().unwrap_or("initializing");
+            for (id, assignment) in assignments {
+                if assignment.video_path.is_some() {
+                    errors.insert(id.clone(), format!("Playback engine unavailable: {reason} (retrying)"));
+                }
             }
+            return errors;
         }
 
         let host_ok = match self.host {
             Some(host) => unsafe {
                 IsWindow(Some(host.parent)).as_bool()
                     && IsWindow(Some(host.def_view)).as_bool()
+                    && GetParent(host.def_view).ok() == Some(host.def_view_parent)
                     && FindWindowW(w!("Progman"), None).ok() == Some(host.progman)
             },
             None => false,
         };
         if !host_ok {
-            // Explorer restarted or the desktop layer changed: rebuild everything.
-            self.renderers.clear();
-            self.failures.clear();
-            self.host = self.find_host();
+            if self.host.take().is_some() {
+                self.renderers.clear();
+                self.failures.clear();
+                self.host_retry.reset();
+            }
+            if self.host_retry.ready(Instant::now()) {
+                self.host = self.find_host();
+                if self.host.is_some() {
+                    self.host_retry.reset();
+                } else {
+                    self.host_retry.failed(Instant::now());
+                }
+            }
         }
 
         let Some(host) = self.host else {
@@ -456,10 +437,10 @@ impl EnginePlatform for Platform {
                     .is_some()
         });
         // Forget failures once the assignment or display changes.
-        self.failures.retain(|id, (path, fit, _)| {
+        self.failures.retain(|id, failure| {
             monitors.iter().any(|monitor| &monitor.id == id)
                 && assignments.get(id).is_some_and(|assignment| {
-                    assignment.video_path.as_deref() == Some(path.as_str()) && assignment.fit == *fit
+                    assignment.video_path.as_deref() == Some(failure.path.as_str()) && assignment.fit == failure.fit
                 })
         });
 
@@ -473,28 +454,29 @@ impl EnginePlatform for Platform {
                 continue;
             };
 
-            if let Some((failed_path, failed_fit, message)) = self.failures.get(&monitor.id) {
-                if failed_path == path && *failed_fit == assignment.fit {
-                    errors.insert(monitor.id.clone(), message.clone());
-                    continue;
-                }
-            }
-
             let rebuild = match self.renderers.get(&monitor.id) {
-                Some(renderer) => renderer.path != path || renderer.fit != assignment.fit,
+                Some(renderer) => renderer.path != path || renderer.fit != assignment.fit
+                    || unsafe {
+                        !IsWindow(Some(renderer.clip)).as_bool()
+                        || !IsWindow(Some(renderer.video)).as_bool()
+                        || GetParent(renderer.clip).ok() != Some(host.parent)
+                    },
                 None => true,
             };
             if rebuild {
                 self.renderers.remove(&monitor.id);
+                if let Some(failure) = self.failures.get(&monitor.id) {
+                    if !failure.retry.ready(Instant::now()) {
+                        errors.insert(monitor.id.clone(), failure.message.clone());
+                        continue;
+                    }
+                }
                 match self.create_renderer(host, monitor, path, assignment.fit, playing) {
                     Ok(renderer) => {
                         self.renderers.insert(monitor.id.clone(), renderer);
                     }
                     Err(message) => {
-                        self.failures.insert(
-                            monitor.id.clone(),
-                            (path.to_string(), assignment.fit, message.clone()),
-                        );
+                        self.remember_failure(&monitor.id, path, assignment.fit, message.clone());
                         errors.insert(monitor.id.clone(), message);
                         continue;
                     }
@@ -562,10 +544,16 @@ impl EnginePlatform for Platform {
                 unsafe { size_video_to_monitor(renderer, monitor, assignment.fit) };
             }
 
-            if let Ok(slot) = renderer.error.lock() {
-                if let Some(message) = slot.as_ref() {
-                    errors.insert(monitor.id.clone(), message.clone());
-                }
+            // A decoder can report a delayed error after construction (for example
+            // if a disk was not ready at login). Rebuild with the same cooldown.
+            let failure = renderer.error.lock().ok().and_then(|slot| slot.clone());
+            let healthy = renderer.created_at.elapsed() >= Duration::from_secs(30);
+            if let Some(message) = failure {
+                self.renderers.remove(&monitor.id);
+                self.remember_failure(&monitor.id, path, assignment.fit, message.clone());
+                errors.insert(monitor.id.clone(), message);
+            } else if healthy {
+                self.failures.remove(&monitor.id);
             }
         }
 
@@ -590,6 +578,7 @@ impl EnginePlatform for Platform {
         // Release Media Foundation objects before shutting the platform down.
         self.factory = None;
         self.manager = None;
+        self.device = None;
         unsafe {
             if let Some(instance) = self.instance.take() {
                 if self.class_registered {
@@ -620,9 +609,69 @@ impl Drop for Platform {
 }
 
 impl Platform {
+    fn retry_initialize(&mut self) {
+        if self.started || !self.init_retry.ready(Instant::now()) {
+            return;
+        }
+        match self.initialize() {
+            Ok(()) => {
+                self.started = true;
+                self.init_error = None;
+                self.init_retry.reset();
+            }
+            Err(message) => {
+                self.init_error = Some(message);
+                self.init_retry.failed(Instant::now());
+            }
+        }
+    }
+
+    /// Each successful native initialization stage is retained on this thread.
+    /// Retrying a graphics failure must not initialize COM or MF a second time.
+    fn initialize(&mut self) -> Result<(), String> {
+        unsafe {
+            if self.instance.is_none() {
+                let module = GetModuleHandleW(None)
+                    .map_err(|err| format!("Couldn't access the program module: {err}"))?;
+                self.instance = Some(HINSTANCE(module.0));
+            }
+            if !self.class_registered {
+                let instance = self.instance.ok_or("The program module is unavailable.")?;
+                self.register_class(instance)?;
+            }
+            if !self.com_initialized {
+                CoInitializeEx(None, COINIT_MULTITHREADED).ok()
+                    .map_err(|err| format!("Couldn't initialize COM: {err}"))?;
+                self.com_initialized = true;
+            }
+            if !self.mf_started {
+                MFStartup(MF_VERSION, MFSTARTUP_FULL)
+                    .map_err(|err| format!("Couldn't start Media Foundation: {err}"))?;
+                self.mf_started = true;
+            }
+        }
+
+        let (factory, manager, device) = init_graphics()
+            .map_err(|err| format!("Couldn't create the hardware video device: {err}"))?;
+        self.factory = Some(factory);
+        self.manager = Some(manager);
+        self.device = Some(device);
+        Ok(())
+    }
+
+    fn remember_failure(&mut self, id: &str, path: &str, fit: FitMode, message: String) {
+        let failure = self.failures.entry(id.to_string()).or_insert_with(|| RendererFailure {
+            path: path.to_string(),
+            fit,
+            message: String::new(),
+            retry: RetryBackoff::default(),
+        });
+        failure.message = message;
+        failure.retry.failed(Instant::now());
+    }
+
     fn register_class(&mut self, instance: HINSTANCE) -> Result<(), String> {
         let brush = unsafe { CreateSolidBrush(COLORREF(0)) };
-        self.brush = Some(brush);
         let cursor = unsafe { LoadCursorW(None, IDC_ARROW) }
             .unwrap_or(HCURSOR(std::ptr::null_mut()));
         let class = WNDCLASSEXW {
@@ -642,11 +691,11 @@ impl Platform {
         if unsafe { RegisterClassExW(&class) } == 0 {
             // A second engine instance in the same process would collide here,
             // but Cattos Paper only ever starts one.
-            return Err(format!(
-                "RegisterClassExW failed: {}",
-                windows::core::Error::from_win32()
-            ));
+            let err = windows::core::Error::from_win32();
+            unsafe { let _ = DeleteObject(HGDIOBJ(brush.0)); }
+            return Err(format!("RegisterClassExW failed: {err}"));
         }
+        self.brush = Some(brush);
         self.class_registered = true;
         Ok(())
     }
@@ -685,6 +734,12 @@ impl Platform {
                 }
             };
 
+            // Do not attach to a raised desktop before DefView is a Progman child.
+            // Explorer can expose these windows in stages during login.
+            let def_view_parent = GetParent(def_view).ok()?;
+            if raised && def_view_parent != progman {
+                return None;
+            }
             let (parent, insert_after) = if raised {
                 // Raised desktop (Windows 11): a layered child of Progman,
                 // z-ordered directly below SHELLDLL_DefView.
@@ -703,6 +758,7 @@ impl Platform {
                 progman,
                 parent,
                 def_view,
+                def_view_parent,
                 raised,
                 insert_after,
             })
@@ -837,6 +893,7 @@ impl Platform {
                     path: path.to_string(),
                     fit,
                     playing,
+                    created_at: Instant::now(),
                     layout: None,
                     rect: (x, y, width, height),
                 })

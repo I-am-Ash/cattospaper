@@ -7,11 +7,12 @@ interface SidebarProps {
   mode: BackendMode;
   busy: boolean;
   onTogglePaused: () => void;
+  onToggleStartup: () => void;
 }
 
 const MEMORY_TARGET_MB = 20;
 
-export function Sidebar({ snapshot, mode, busy, onTogglePaused }: SidebarProps) {
+export function Sidebar({ snapshot, mode, busy, onTogglePaused, onToggleStartup }: SidebarProps) {
   const assignedCount = snapshot.monitors.filter(
     (monitor) => snapshot.assignments[monitor.id]?.videoPath,
   ).length;
@@ -82,6 +83,16 @@ export function Sidebar({ snapshot, mode, busy, onTogglePaused }: SidebarProps) 
           {snapshot.paused ? <PlayIcon /> : <PauseIcon />}
           <span>{snapshot.paused ? "Resume playback" : "Pause playback"}</span>
         </button>
+
+        <label className="startup-option">
+          <input
+            type="checkbox"
+            checked={snapshot.startupEnabled}
+            onChange={onToggleStartup}
+            disabled={busy}
+          />
+          <span>Start with Windows</span>
+        </label>
 
         <dl className="engine-facts">
           <div>

@@ -31,6 +31,8 @@ export interface Snapshot {
   assignments: Record<string, Assignment>;
   /** User-requested pause, controlled from the UI or the tray. */
   paused: boolean;
+  /** Whether the app is registered to start in the current Windows user session. */
+  startupEnabled: boolean;
   engine: EngineStatus;
   version: string;
 }

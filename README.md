@@ -14,6 +14,21 @@ Cattos Paper is an open-source live wallpaper app for Windows, built to stay sma
 - **Small footprint.** No bundled browser at runtime beyond the WebView2 settings window, no background updater or telemetry. The sidebar reports the engine's working set against a 20 MB goal.
 - **Preview mode.** The UI runs outside Tauri with a mock backend and mock displays, so it can be developed and tested on Linux or macOS.
 
+## Start with Windows
+
+Open Cattos Paper once, assign your wallpapers, then turn on **Start with Windows**
+in the Engine card. The current Windows user registers the installed executable
+to launch in the background when the desktop session starts. No account, server,
+administrator privileges or internet connection is required. Windows may delay
+startup apps until the desktop is ready.
+
+- An automatic launch starts the native engine and tray without creating a WebView2 settings window.
+- Saved per-display assignments are restored independently of the settings window. Temporary desktop and graphics failures are retried with a capped cooldown.
+- A normal launch or tray click opens Settings. The existing single-instance guard prevents duplicate engines.
+- Uncheck the setting to remove the app's startup entry. If Windows Startup Apps or Task Manager has disabled Cattos Paper, re-enable it there as well. Uninstall removes the registration; re-enable after a reinstall if necessary.
+- The checkbox is opt-in and reflects the app's current registry registration, not Windows' separate Startup Apps approval policy. If you run the app from a different location, re-enable the checkbox to register that installed copy.
+- For troubleshooting, a small local log is written to `%APPDATA%\app.cattospaper.desktop\startup.log` each time the process starts. Nothing is uploaded.
+
 ## Preview the UI on Linux or macOS
 
 Requires Node.js 22 or newer.
@@ -82,9 +97,20 @@ npm run tauri dev
 
 The settings WebView2 is only alive while Settings is open. The resident Rust engine keeps one polling thread, a small amount of Win32 state and one MediaEngine decoder per active display; hardware decode keeps CPU and GPU copy costs low. Actual working set depends on video codecs, resolution, frame rate and how many displays are playing, so the 20 MB goal shown in the UI is a target rather than a hard cap. Measured values appear in the sidebar's "Engine memory" card.
 
+## Windows startup smoke test
+
+Test the installer on real Windows hardware after CI succeeds:
+
+1. Install the candidate build, assign a local H.264 MP4, enable **Start with Windows**, and quit from the tray.
+2. Restart Windows; after the desktop loads, the wallpaper should play and the tray icon should appear without Settings opening.
+3. Launch Cattos Paper from Start: Settings should open and only one engine process should exist.
+4. Repeat after a shutdown and cold boot, then with multiple displays; restart Explorer and check that playback recovers.
+5. Disable **Start with Windows**, quit, and sign out/in: the application should not launch by itself.
+6. Test without a network connection. If startup fails, inspect the local startup log before quitting or relaunching the app.
+
 ## Testing and status
 
-- `npm test` runs 28 Vitest tests covering UI flows, the mock backend, layout and formatting helpers.
+- `npm test` runs Vitest tests covering UI flows, the mock backend, layout and formatting helpers.
 - `cargo test --manifest-path src-tauri/Cargo.toml` runs the Rust unit tests on Windows (and in CI); `cargo check --tests --target x86_64-pc-windows-msvc` type-checks the Windows host and engine from any platform.
 - The Windows engine's real desktop attachment, Media Foundation playback and installer runtime are not covered by automated runtime tests here; verify them on real Windows hardware before treating a build as stable. CI builds the installer on `windows-latest`.
 
