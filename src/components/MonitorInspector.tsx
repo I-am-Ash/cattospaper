@@ -140,7 +140,11 @@ export function MonitorInspector({
               {videoPath ? basename(videoPath) : "No video selected"}
             </span>
             <span className="file-sub">
-              {videoPath ? "Loops silently on this display" : "MP4, MOV, WebM or WMV"}
+              {!videoPath
+                ? "Video, JPG, PNG or BMP"
+                : /\.(jpe?g|png|bmp)$/i.test(videoPath)
+                  ? "Photo set as the Windows wallpaper"
+                  : "Loops silently on this display"}
             </span>
           </span>
         </div>

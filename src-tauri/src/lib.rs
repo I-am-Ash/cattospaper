@@ -1,4 +1,8 @@
+#[cfg(target_os = "windows")]
+mod cat;
 mod commands;
+#[cfg(target_os = "windows")]
+mod dog;
 mod engine;
 mod model;
 mod settings;
@@ -45,6 +49,8 @@ pub fn run() {
             let handle = EngineHandle::start(shared.clone());
             app.manage(AppState::new(shared, handle));
             tray::ensure_tray(app.handle());
+            #[cfg(target_os = "windows")]
+            cat::start();
             if !background {
                 tray::show_settings(app.handle());
             }

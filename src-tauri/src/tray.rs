@@ -1,5 +1,5 @@
 use crate::commands::{quit_app, AppState};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -43,9 +43,20 @@ pub fn ensure_tray(app: &AppHandle) {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open-settings", "Open Settings", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, "toggle-pause", "Pause / Resume", true, None::<&str>)?;
+    // The pet is shown unless this marker file exists.
+    let marker = app.path().app_config_dir()?.join("hide-cat");
+    let shown = !marker.exists();
+    #[cfg(target_os = "windows")]
+    crate::cat::SHOW.store(shown, Ordering::Relaxed);
+    let cat = CheckMenuItem::with_id(app, "toggle-cat", "Show pet", true, shown, None::<&str>)?;
+    let dog_marker = marker.with_file_name("use-dog");
+    let use_dog = dog_marker.exists();
+    #[cfg(target_os = "windows")]
+    crate::cat::DOG.store(use_dog, Ordering::Relaxed);
+    let dog = CheckMenuItem::with_id(app, "toggle-dog", "Dog instead of cat", true, use_dog, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &pause, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &pause, &cat, &dog, &separator, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id("cattos-paper-tray")
         .menu(&menu)
@@ -56,10 +67,36 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     }
 
     builder
-        .on_menu_event(|app, event| match event.id().as_ref() {
+        .on_menu_event(move |app, event| match event.id().as_ref() {
             "open-settings" => show_settings(app),
             "toggle-pause" => toggle_pause(app),
             "quit" => quit_app(app),
+            "toggle-dog" => {
+                let use_dog = dog.is_checked().unwrap_or(false);
+                #[cfg(target_os = "windows")]
+                crate::cat::DOG.store(use_dog, Ordering::Relaxed);
+                let _ = if use_dog {
+                    dog_marker
+                        .parent()
+                        .map_or(Ok(()), std::fs::create_dir_all)
+                        .and_then(|_| std::fs::write(&dog_marker, ""))
+                } else {
+                    std::fs::remove_file(&dog_marker)
+                };
+            }
+            "toggle-cat" => {
+                let show = cat.is_checked().unwrap_or(true);
+                #[cfg(target_os = "windows")]
+                crate::cat::SHOW.store(show, Ordering::Relaxed);
+                let _ = if show {
+                    std::fs::remove_file(&marker)
+                } else {
+                    marker
+                        .parent()
+                        .map_or(Ok(()), std::fs::create_dir_all)
+                        .and_then(|_| std::fs::write(&marker, ""))
+                };
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

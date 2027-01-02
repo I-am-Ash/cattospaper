@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type { FitMode, Snapshot } from "../types";
 import type { Backend } from "./backend";
 
-const VIDEO_EXTENSIONS = ["mp4", "m4v", "mov", "wmv", "avi", "mkv", "webm"];
+const VIDEO_EXTENSIONS = ["mp4", "m4v", "mov", "wmv", "avi", "mkv", "webm", "jpg", "jpeg", "png", "bmp"];
 
 /** Talks to the Rust side. Commands live in `src-tauri/src/commands.rs`. */
 export class TauriBackend implements Backend {
@@ -42,7 +42,7 @@ export class TauriBackend implements Backend {
       multiple: false,
       directory: false,
       title: "Choose a wallpaper video",
-      filters: [{ name: "Video", extensions: VIDEO_EXTENSIONS }],
+      filters: [{ name: "Video or photo", extensions: VIDEO_EXTENSIONS }],
     });
     return typeof selected === "string" ? selected : null;
   }

@@ -51,7 +51,9 @@ impl RetryBackoff {
     }
 }
 
-const VIDEO_EXTENSIONS: [&str; 7] = ["mp4", "m4v", "mov", "wmv", "avi", "mkv", "webm"];
+const VIDEO_EXTENSIONS: [&str; 11] = [
+    "mp4", "m4v", "mov", "wmv", "avi", "mkv", "webm", "jpg", "jpeg", "png", "bmp",
+];
 
 /// Platform-specific renderer. One instance lives on the engine thread.
 trait EnginePlatform {
@@ -335,7 +337,7 @@ fn validate_video_path(path: &str) -> Result<(), String> {
     }
     if !is_supported_video(path) {
         return Err(
-            "Unsupported video type. Choose an MP4, M4V, MOV, WMV, AVI, MKV or WebM file.".into(),
+            "Unsupported file type. Choose a video (MP4, MOV, MKV, WebM, WMV, AVI) or a photo (JPG, PNG, BMP).".into(),
         );
     }
     let meta = std::fs::metadata(path).map_err(|_| {

@@ -10,7 +10,7 @@ interface SidebarProps {
   onToggleStartup: () => void;
 }
 
-const MEMORY_TARGET_MB = 20;
+const MEMORY_TARGET_MB = 100;
 
 export function Sidebar({ snapshot, mode, busy, onTogglePaused, onToggleStartup }: SidebarProps) {
   const assignedCount = snapshot.monitors.filter(

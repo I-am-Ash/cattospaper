@@ -11,7 +11,7 @@ Cattos Paper is an open-source live wallpaper app for Windows, built to stay sma
 - **Fullscreen auto-pause.** Playback pauses on the display covered by a fullscreen foreground app and resumes when it leaves.
 - **Tray control.** Closing Settings destroys the WebView2 window and process; only the tray icon and the engine remain. The tray menu has **Open Settings**, **Pause / Resume** and **Quit**; left-clicking the tray icon reopens Settings.
 - **Persistent settings.** Assignments and fit modes are saved to JSON under the app config directory (`%APPDATA%\app.cattospaper.desktop\settings.json`).
-- **Small footprint.** No bundled browser at runtime beyond the WebView2 settings window, no background updater or telemetry. The sidebar reports the engine's working set against a 20 MB goal.
+- **Small footprint.** No bundled browser at runtime beyond the WebView2 settings window, no background updater or telemetry. The sidebar reports the engine's working set against a 100 MB goal.
 - **Preview mode.** The UI runs outside Tauri with a mock backend and mock displays, so it can be developed and tested on Linux or macOS.
 
 ## Start with Windows
@@ -95,7 +95,7 @@ npm run tauri dev
 
 ## Memory notes
 
-The settings WebView2 is only alive while Settings is open. The resident Rust engine keeps one polling thread, a small amount of Win32 state and one MediaEngine decoder per active display; hardware decode keeps CPU and GPU copy costs low. Actual working set depends on video codecs, resolution, frame rate and how many displays are playing, so the 20 MB goal shown in the UI is a target rather than a hard cap. Measured values appear in the sidebar's "Engine memory" card.
+The settings WebView2 is only alive while Settings is open. The resident Rust engine keeps one polling thread, a small amount of Win32 state and one MediaEngine decoder per active display; hardware decode keeps CPU and GPU copy costs low. Actual working set depends on video codecs, resolution, frame rate and how many displays are playing, so the 100 MB goal shown in the UI is a target rather than a hard cap. Measured values appear in the sidebar's "Engine memory" card.
 
 ## Windows startup smoke test
 

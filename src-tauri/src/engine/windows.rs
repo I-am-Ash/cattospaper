@@ -6,7 +6,7 @@ use crate::model::{Assignment, FitMode, Monitor};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows::core::{implement, w, BSTR, Interface, BOOL, PCWSTR, PWSTR};
+use windows::core::{implement, w, BSTR, HSTRING, Interface, BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     COLORREF, E_FAIL, HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
@@ -31,10 +31,12 @@ use windows::Win32::Media::MediaFoundation::{
     MF_MEDIA_ENGINE_PLAYBACK_HWND, MF_VERSION,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Shell::UrlCreateFromPathW;
+use windows::Win32::UI::Shell::{
+    DesktopWallpaper, IDesktopWallpaper, UrlCreateFromPathW, DWPOS_FILL, DWPOS_FIT,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW,
     FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetParent, IsIconic, IsZoomed, WS_CAPTION,
@@ -66,6 +68,8 @@ pub struct Platform {
     renderers: HashMap<String, Renderer>,
     /// Keep a bounded retry rate for temporarily unavailable media or desktop surfaces.
     failures: HashMap<String, RendererFailure>,
+    /// Photos already handed to Windows, so each is set only once.
+    photos: HashMap<String, (String, FitMode)>,
 }
 
 struct RendererFailure {
@@ -190,6 +194,24 @@ unsafe extern "system" fn enum_monitor(
     BOOL(1)
 }
 
+fn is_photo(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [".jpg", ".jpeg", ".png", ".bmp"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+/// Fill or fit is one setting for all monitors in Windows: the last one wins.
+unsafe fn set_photo(monitor: &str, path: &str, fit: FitMode) -> windows::core::Result<()> {
+    let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
+    desktop.SetPosition(if fit == FitMode::Cover {
+        DWPOS_FILL
+    } else {
+        DWPOS_FIT
+    })?;
+    desktop.SetWallpaper(&HSTRING::from(monitor), &HSTRING::from(path))
+}
+
 unsafe fn device_path(adapter: &[u16]) -> Option<String> {
     let mut display = DISPLAY_DEVICEW {
         cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
@@ -271,6 +293,7 @@ impl EnginePlatform for Platform {
             host_retry: RetryBackoff::default(),
             renderers: HashMap::new(),
             failures: HashMap::new(),
+            photos: HashMap::new(),
         };
 
         platform.retry_initialize();
@@ -381,10 +404,40 @@ impl EnginePlatform for Platform {
             self.init_retry.reset();
         }
         self.retry_initialize();
+
+        if self.com_initialized {
+            self.photos.retain(|id, (path, _)| {
+                monitors.iter().any(|monitor| &monitor.id == id)
+                    && assignments.get(id).and_then(|a| a.video_path.as_ref()) == Some(path)
+            });
+            for monitor in monitors {
+                let Some(assignment) = assignments.get(&monitor.id) else {
+                    continue;
+                };
+                let Some(path) = assignment.video_path.as_deref().filter(|p| is_photo(p)) else {
+                    continue;
+                };
+                let wanted = (path.to_string(), assignment.fit);
+                if self.photos.get(&monitor.id) != Some(&wanted) {
+                    match unsafe { set_photo(&monitor.id, path, assignment.fit) } {
+                        Ok(()) => {
+                            self.photos.insert(monitor.id.clone(), wanted);
+                        }
+                        Err(err) => {
+                            errors.insert(
+                                monitor.id.clone(),
+                                format!("Couldn't set this photo: {err}"),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
         if !self.started {
             let reason = self.init_error.as_deref().unwrap_or("initializing");
             for (id, assignment) in assignments {
-                if assignment.video_path.is_some() {
+                if assignment.video_path.as_deref().is_some_and(|path| !is_photo(path)) {
                     errors.insert(id.clone(), format!("Playback engine unavailable: {reason} (retrying)"));
                 }
             }
@@ -418,7 +471,7 @@ impl EnginePlatform for Platform {
 
         let Some(host) = self.host else {
             for (id, assignment) in assignments {
-                if assignment.video_path.is_some() {
+                if assignment.video_path.as_deref().is_some_and(|path| !is_photo(path)) {
                     errors.insert(
                         id.clone(),
                         "Waiting for the Windows desktop to start.".to_string(),
@@ -428,13 +481,13 @@ impl EnginePlatform for Platform {
             return errors;
         };
 
-        // Drop renderers whose display vanished or whose wallpaper was cleared.
+        // Drop renderers whose display vanished or whose wallpaper was cleared or switched to a photo.
         self.renderers.retain(|id, _| {
             monitors.iter().any(|monitor| &monitor.id == id)
                 && assignments
                     .get(id)
                     .and_then(|assignment| assignment.video_path.as_deref())
-                    .is_some()
+                    .is_some_and(|path| !is_photo(path))
         });
         // Forget failures once the assignment or display changes.
         self.failures.retain(|id, failure| {
@@ -450,7 +503,7 @@ impl EnginePlatform for Platform {
             let Some(assignment) = assignments.get(&monitor.id) else {
                 continue;
             };
-            let Some(path) = assignment.video_path.as_deref() else {
+            let Some(path) = assignment.video_path.as_deref().filter(|p| !is_photo(p)) else {
                 continue;
             };
 

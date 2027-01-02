@@ -1,6 +1,6 @@
 [package]
 name = "cattos-paper"
-version = "0.1.0"
+version = "0.2.0"
 description = "A featherweight live wallpaper engine for Windows."
 authors = ["Cattos Paper contributors"]
 edition = "2021"
@@ -34,6 +34,8 @@ windows = { version = "0.61.3", features = [
   "Win32_Graphics_Gdi",
   "Win32_Media_MediaFoundation",
   "Win32_System_Com",
+  "Win32_System_SystemInformation",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_System_LibraryLoader",
   "Win32_System_ProcessStatus",
   "Win32_System_Threading",
